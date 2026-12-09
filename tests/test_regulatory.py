@@ -24,9 +24,14 @@ def payload(docs, count=None):
 
 class RelevanceTests(unittest.TestCase):
     def test_keywords_are_word_bounded(self):
-        self.assertEqual(relevance_tags("Additions to the Entity List"), ("entity list",))
-        self.assertIn("artificial intelligence", relevance_tags("Controls on AI model training"))
-        self.assertEqual(relevance_tags("Maintenance of aircraft parts"), ())
+        self.assertEqual(relevance_tags("Additions to the Entity List"), ("keyword:entity list",))
+        self.assertIn("keyword:AI", relevance_tags("Controls on AI model training"))
+        self.assertEqual(relevance_tags("Maintenance of aircraft parts; certain chipsets"), ())
+        self.assertEqual(relevance_tags("Advanced Semiconductors"), ("keyword:semiconductor",))
+
+    def test_watchlist_company_mentions(self):
+        tags = relevance_tags("Licenses involving Tesla, Inc.", (), {"TSLA": ("Tesla",), "AAPL": ("Apple",)})
+        self.assertEqual(tags, ("mentions:TSLA",))
 
 
 class CollectBisTests(unittest.TestCase):
@@ -75,6 +80,20 @@ class CollectBisTests(unittest.TestCase):
     def test_broken_payload_is_error_not_empty(self):
         news, status = collect_bis_documents(NOW, START, lambda *_: b"<html>")
         self.assertEqual((news, status.status), ((), "error"))
+
+    def test_configured_agency_and_keywords_are_used(self):
+        seen = {}
+        def fake_fetch(url, headers, max_bytes):
+            seen["query"] = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+            return payload([doc("Fictional notice about NVIDIA licenses", doc_type="Notice")])
+        news, _ = collect_bis_documents(
+            NOW, START, fake_fetch, agency="fictional-agency", keywords=("license",),
+            symbol_keywords={"NVDA": ("NVIDIA",)}, name="FICT",
+        )
+        self.assertEqual(seen["query"]["conditions[agencies][]"], ["fictional-agency"])
+        self.assertTrue(news[0].title.startswith("FICT 通知"))
+        self.assertIn("keyword:license", news[0].tags)
+        self.assertIn("mentions:NVDA", news[0].tags)
 
     def test_untrusted_title_whitespace_is_collapsed(self):
         news, _ = collect_bis_documents(NOW, START, lambda *_: payload([doc("Line one\n\n## injected heading")]))

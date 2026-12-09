@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import urllib.parse
+from collections.abc import Mapping
 from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
@@ -30,29 +31,33 @@ TYPE_LABELS = {
     "Presidential Document": "总统文件",
 }
 
-RELEVANCE_KEYWORDS = {
-    "semiconductor": r"semiconductors?",
-    "advanced computing": r"advanced computing",
-    "integrated circuit": r"integrated circuits?",
-    "artificial intelligence": r"artificial intelligence|\bAI\b",
-    "model weights": r"model weights",
-    "supercomputer": r"supercomput\w*",
-    "data center": r"data ?cent(?:er|re)s?",
-    "entity list": r"entity list",
-    "China": r"\bChina\b|\bPRC\b|People's Republic of China|Chinese",
-    "NVIDIA": r"NVIDIA",
-    "chip": r"\bchips?\b",
-}
-_KEYWORDS = {name: re.compile(pattern, re.IGNORECASE) for name, pattern in RELEVANCE_KEYWORDS.items()}
+DEFAULT_KEYWORDS = (
+    "semiconductor", "advanced computing", "integrated circuit", "artificial intelligence", "AI",
+    "model weights", "supercomputer", "supercomputing", "data center", "datacenter",
+    "entity list", "China", "PRC", "Chinese", "chip",
+)
 
 
-def relevance_tags(text: str) -> tuple[str, ...]:
-    return tuple(name for name, pattern in _KEYWORDS.items() if pattern.search(text))
+def _phrase(word: str) -> re.Pattern[str]:
+    """Whole-word, case-insensitive match that also accepts a plain plural."""
+    return re.compile(rf"(?<!\w){re.escape(word)}(?:s|es)?(?!\w)", re.IGNORECASE)
 
 
-def query_url(first_day: date, last_day: date) -> str:
+def relevance_tags(
+    text: str,
+    keywords: tuple[str, ...] = DEFAULT_KEYWORDS,
+    symbol_keywords: Mapping[str, tuple[str, ...]] | None = None,
+) -> tuple[str, ...]:
+    tags = [f"keyword:{word}" for word in keywords if _phrase(word).search(text)]
+    for symbol, words in (symbol_keywords or {}).items():
+        if any(_phrase(word).search(text) for word in words):
+            tags.append(f"mentions:{symbol}")
+    return tuple(tags)
+
+
+def query_url(first_day: date, last_day: date, agency: str = BIS_AGENCY) -> str:
     params = [
-        ("conditions[agencies][]", BIS_AGENCY),
+        ("conditions[agencies][]", agency),
         ("conditions[publication_date][gte]", first_day.isoformat()),
         ("conditions[publication_date][lte]", last_day.isoformat()),
         ("order", "newest"),
@@ -66,14 +71,20 @@ def _clean(text: object, limit: int) -> str:
 
 
 def collect_bis_documents(
-    now: datetime, lookback_start: datetime, fetch: Fetch = http_get
+    now: datetime,
+    lookback_start: datetime,
+    fetch: Fetch = http_get,
+    agency: str = BIS_AGENCY,
+    keywords: tuple[str, ...] = DEFAULT_KEYWORDS,
+    symbol_keywords: Mapping[str, tuple[str, ...]] | None = None,
+    name: str = "BIS",
 ) -> tuple[tuple[NewsItem, ...], SourceResult]:
     """Window is by Federal Register publication date (New York), which only has day precision."""
-    source = "Federal Register (BIS)"
+    source = f"Federal Register ({name})"
     first_day = lookback_start.astimezone(NEW_YORK).date()
     last_day = now.astimezone(NEW_YORK).date()
     try:
-        payload = json.loads(fetch(query_url(first_day, last_day), {}, 3_000_000))
+        payload = json.loads(fetch(query_url(first_day, last_day, agency), {}, 3_000_000))
         if not isinstance(payload, dict):
             raise ValueError("unexpected payload")
         results = payload.get("results", [])
@@ -92,19 +103,19 @@ def collect_bis_documents(
             if not first_day <= published_day <= last_day:
                 continue
             label = TYPE_LABELS.get(doc_type, "其他类型文件")
-            matched = relevance_tags(f"{title} {_clean(entry.get('abstract'), 2000)}")
+            matched = relevance_tags(f"{title} {_clean(entry.get('abstract'), 2000)}", keywords, symbol_keywords)
             tags = (str(doc_type) if doc_type in TYPE_LABELS else "Other", "publication date only")
             if matched:
-                tags += ("possibly relevant",) + tuple(f"keyword:{name}" for name in matched)
+                tags += ("possibly relevant",) + matched
             found[url] = NewsItem(
-                title=f"BIS {label}：{title}",
+                title=f"{name} {label}：{title}",
                 url=url,
                 publisher="Federal Register",
                 published_at=datetime.combine(published_day, time(0), NEW_YORK),
                 fetched_at=now,
                 evidence_status="official_publication",
                 category="regulator",
-                subject="BIS",
+                subject=name,
                 tags=tags,
             )
         news = tuple(sorted(found.values(), key=lambda entry: entry.published_at, reverse=True))
