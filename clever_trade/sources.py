@@ -16,7 +16,6 @@ from zoneinfo import ZoneInfo
 from clever_trade.models import NewsItem, Quote, SourceResult
 
 
-RSS_URL = "https://nvidianews.nvidia.com/cats/press_release.xml"
 TWELVE_DATA_URL = "https://api.twelvedata.com/time_series"
 TWELVE_DATA_PUBLIC_URL = "https://twelvedata.com/docs"
 Fetch = Callable[[str, Mapping[str, str], int], bytes]
@@ -99,16 +98,6 @@ def collect_feed(
         return news, SourceResult(source, "ok", f"checked; {len(news)} item(s) in window", now)
     except (ValueError, TypeError, ET.ParseError, OSError, TimeoutError) as exc:
         return (), SourceResult(source, "error", _failure(exc), now)
-
-
-def collect_nvidia_news(
-    now: datetime, lookback_start: datetime, fetch: Fetch = http_get
-) -> tuple[tuple[NewsItem, ...], SourceResult]:
-    """Compatibility wrapper for the original single-symbol entry point."""
-    news, status = collect_feed(
-        now, lookback_start, RSS_URL, "NVIDIA Newsroom", "https://nvidianews.nvidia.com/", "NVDA", fetch,
-    )
-    return news, SourceResult("NVIDIA Newsroom RSS", status.status, status.detail, status.checked_at)
 
 
 def collect_twelve_data_quote(

@@ -90,13 +90,33 @@ class Checkpoint:
 
 
 @dataclass(frozen=True)
-class Report:
+class SymbolSection:
+    """Everything collected for one watched company in one run."""
+
     symbol: str
+    name: str
+    primary_market: str
+    quote: Quote | None
+    quote_status: SourceResult
+    releases: tuple[NewsItem, ...]
+    release_statuses: tuple[SourceResult, ...]  # empty: no official feed configured
+    filings: tuple[NewsItem, ...]
+    filing_status: SourceResult | None  # None: company does not file with the SEC
+
+    @property
+    def sources(self) -> tuple[SourceResult, ...]:
+        extra = (self.filing_status,) if self.filing_status else ()
+        return (self.quote_status,) + self.release_statuses + extra
+
+
+@dataclass(frozen=True)
+class Report:
     generated_at: datetime
     lookback_start: datetime
-    quote: Quote | None
-    news: tuple[NewsItem, ...]
-    sources: tuple[SourceResult, ...]
+    lookback_basis: str
+    sections: tuple[SymbolSection, ...]
+    regulatory: tuple[NewsItem, ...]
+    regulatory_statuses: tuple[SourceResult, ...]
     demo: bool = False
     checkpoint: Checkpoint | None = None
 
@@ -105,3 +125,10 @@ class Report:
         require_aware(self.lookback_start)
         if self.lookback_start > self.generated_at:
             raise ValueError("lookback cannot start after report time")
+        symbols = [section.symbol for section in self.sections]
+        if len(symbols) != len(set(symbols)):
+            raise ValueError("duplicate symbol section")
+
+    @property
+    def sources(self) -> tuple[SourceResult, ...]:
+        return tuple(source for section in self.sections for source in section.sources) + self.regulatory_statuses

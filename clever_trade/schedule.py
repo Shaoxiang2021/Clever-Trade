@@ -106,7 +106,7 @@ def auto_lookback_start(now: datetime) -> tuple[datetime, str]:
         raise ValueError("no previous Nasdaq session in calendar range")
     session = previous[-1]
     start = calendar.session_open(session).to_pydatetime() + timedelta(minutes=30)
-    basis = f"上一美股交易日 {session.date().isoformat()} 开盘后 30 分钟（前一交易日最后一次报告时间）"
+    basis = f"上一美股交易日 {session.date().isoformat()} 开盘后 30 分钟，即前一交易日最后一次报告时间"
     if now - start > MAX_AUTO_LOOKBACK:
         return now - MAX_AUTO_LOOKBACK, basis + "；超过 168 小时，已截断"
     return start, basis

@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from clever_trade.models import NewsItem, Quote, Report, SourceResult
+from clever_trade.models import NewsItem, Quote, Report, SourceResult, SymbolSection
 
 
 NOW = datetime(2026, 12, 9, 15, 0, tzinfo=timezone.utc)
@@ -36,7 +36,14 @@ class ModelTests(unittest.TestCase):
     def test_report_rejects_future_lookback(self):
         source = SourceResult("fixture", "ok", "loaded", NOW)
         with self.assertRaises(ValueError):
-            Report("NVDA", NOW, datetime(2026, 12, 10, tzinfo=timezone.utc), None, (), (source,))
+            Report(NOW, datetime(2026, 12, 10, tzinfo=timezone.utc), "fixed", (), (), (source,))
+
+    def test_report_rejects_duplicate_symbol_sections(self):
+        source = SourceResult("fixture", "ok", "loaded", NOW)
+        section = SymbolSection("NVDA", "NVIDIA", "XNAS", None, source, (), (), (), None)
+        with self.assertRaises(ValueError):
+            Report(NOW, NOW, "fixed", (section, section), (), ())
+        self.assertEqual(section.sources, (source,))
 
 
 if __name__ == "__main__":

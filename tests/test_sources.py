@@ -2,7 +2,7 @@ import json
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from clever_trade.sources import collect_feed, collect_nvidia_news, collect_twelve_data_quote
+from clever_trade.sources import collect_feed, collect_twelve_data_quote
 
 
 NOW = datetime(2026, 12, 9, 15, 2, tzinfo=timezone.utc)
@@ -15,12 +15,12 @@ class SourceTests(unittest.TestCase):
             <item><title>Old release</title><link>https://nvidianews.nvidia.com/news/old</link><pubDate>Mon, 07 Dec 2026 14:00:00 GMT</pubDate></item>
             <item><title>Future release</title><link>https://nvidianews.nvidia.com/news/future</link><pubDate>Thu, 10 Dec 2026 14:00:00 GMT</pubDate></item>
         </channel></rss>'''
-        news, status = collect_nvidia_news(NOW, NOW - timedelta(hours=24), lambda *_: feed)
+        news, status = collect_feed(NOW, NOW - timedelta(hours=24), "https://nvidianews.nvidia.com/rss", "NVIDIA Newsroom", "https://nvidianews.nvidia.com/", "NVDA", lambda *_: feed)
         self.assertEqual(status.status, "ok")
         self.assertEqual([item.title for item in news], ["New release"])
 
     def test_news_failure_is_not_no_news(self):
-        news, status = collect_nvidia_news(NOW, NOW - timedelta(hours=24), lambda *_: b"broken")
+        news, status = collect_feed(NOW, NOW - timedelta(hours=24), "https://nvidianews.nvidia.com/rss", "NVIDIA Newsroom", "https://nvidianews.nvidia.com/", "NVDA", lambda *_: b"broken")
         self.assertEqual(news, ())
         self.assertEqual(status.status, "error")
 
