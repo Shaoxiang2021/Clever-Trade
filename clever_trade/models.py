@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -66,6 +66,25 @@ class SourceResult:
 
 
 @dataclass(frozen=True)
+class Checkpoint:
+    code: Literal["xetra_after_open", "us_before_open", "us_after_open"]
+    market: Literal["XETR", "NASDAQ"]
+    session_date: date
+    scheduled_at: datetime
+    session_open: datetime
+    session_close: datetime
+    early_close: bool
+    calendar_source: str
+
+    def __post_init__(self) -> None:
+        require_aware(self.scheduled_at)
+        require_aware(self.session_open)
+        require_aware(self.session_close)
+        if self.session_open >= self.session_close:
+            raise ValueError("session must close after it opens")
+
+
+@dataclass(frozen=True)
 class Report:
     symbol: str
     generated_at: datetime
@@ -74,6 +93,7 @@ class Report:
     news: tuple[NewsItem, ...]
     sources: tuple[SourceResult, ...]
     demo: bool = False
+    checkpoint: Checkpoint | None = None
 
     def __post_init__(self) -> None:
         require_aware(self.generated_at)
