@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from clever_trade.config import DEFAULT_PATH, AppConfig, ConfigError, Watch, load_config, verify_sec_ciks
 from clever_trade.filings import collect_sec_filings, user_agent_from_env
+from clever_trade.localenv import load_env_file
 from clever_trade.models import NewsItem, Quote, Report, SourceResult, SymbolSection
 from clever_trade.regulatory import collect_bis_documents
 from clever_trade.reporting import render_evidence_json, render_markdown
@@ -181,9 +182,12 @@ def main(argv: list[str] | None = None) -> int:
     config = None
     if args.mode in ("live", "check-config"):
         try:
+            load_env_file()
             config = load_config(args.config)
         except ConfigError as exc:
             parser.error(f"invalid config: {exc}")
+        except (ValueError, OSError) as exc:
+            parser.error(f"cannot read local .env: {exc}")
     if args.mode == "check-config":
         return check_config(config)
     try:

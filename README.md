@@ -30,6 +30,18 @@ python3 -m venv .venv
 
 新闻窗口默认 `lookback = "auto"`：从**上一个美股交易日开盘后 30 分钟**（即前一交易日最后一次报告的时间）到现在。连续交易日之间没有空档，周末和假期自动放宽，最长 168 小时。临时可用 `--lookback-hours 72` 覆盖（1–168）。
 
+## 本地密钥：`.env`
+
+本地开发时，所有密钥和联系人都放在仓库根目录的 `.env` 里。该文件已被 Git 忽略，**不要提交，也不要贴到聊天里**：
+
+```bash
+cp .env.example .env
+chmod 600 .env
+# 用编辑器填写 SEC_USER_AGENT 和（可选）TWELVE_DATA_API_KEY
+```
+
+`live` 和 `check-config` 启动时会自动读取 `.env`：系统中已设置的同名环境变量优先；值为空的行会被忽略；任何值都不会被打印或写进报告。这只是本地开发方案；上云后改用 AWS 的密钥存储（如 SSM Parameter Store），届时另行设计。
+
 ## 数据来源
 
 | 来源 | 内容 | 说明 |
@@ -39,13 +51,7 @@ python3 -m venv .venv
 | [Federal Register](https://www.federalregister.gov/developers/documentation/api/v1) | BIS 发布的全部文件 | 按发布日期（仅精确到日）。区分正式规则、拟议规则和通知；不删除任何文件，只把命中关键词或提及关注公司的标为“⚑ 可能相关” |
 | Twelve Data（可选） | 1 分钟行情 | 见下文；SIE 没有免费德国行情源 |
 
-SEC 要求请求头声明联系人。请在本地环境变量中设置，**不要写进仓库**；未设置时 SEC 部分会标为“不可用”：
-
-```bash
-export SEC_USER_AGENT="Clever-Trade personal research your-email@example.com"
-```
-
-该值只用于 HTTP 请求头，不会写入报告、证据包或来源状态。SEC 的访问频率上限是每秒 10 次，本程序每次运行每家公司只请求一次。
+SEC 要求请求头声明联系人，填在下一节的本地 `.env` 里即可；未设置时 SEC 部分会标为“不可用”。该值只用于 HTTP 请求头，不会写入报告、证据包或来源状态。SEC 的访问频率上限是每秒 10 次，本程序每次运行每家公司只请求一次。
 
 SIE（西门子）不在 SEC 申报；它的法定 Ad-hoc 公告（例如 EQS）尚未接入，目前只有新闻稿 RSS。
 
@@ -69,13 +75,7 @@ SIE（西门子）不在 SEC 申报；它的法定 Ad-hoc 公告（例如 EQS）
 
 ## 可选：免费分钟行情
 
-如需测试盘中行情，自己在 [Twelve Data](https://twelvedata.com/pricing) 注册免费 Basic 账户，把 API key 仅放在本地终端环境变量，**不要发到聊天、写进仓库或放进报告**：
-
-```bash
-read -rsp 'Twelve Data API key: ' TWELVE_DATA_API_KEY
-export TWELVE_DATA_API_KEY
-.venv/bin/python -m clever_trade --mode live
-```
+如需测试盘中行情，自己在 [Twelve Data](https://twelvedata.com/pricing) 注册免费 Basic 账户，把 API key 填进本地 `.env` 的 `TWELVE_DATA_API_KEY`，**不要发到聊天、写进仓库或放进报告**。
 
 免费 Basic 账户有使用额度和权限限制，可能不包含盘前/盘后行情。此原型只读取最新 1 分钟线；超过 20 分钟的数据不显示为当前行情。其免费美国盘中数据仅覆盖部分无需额外交易所许可的场所，据供应商说明约占美国总成交量的 5%，因此报告中的分钟成交量**不是美股全市场成交量**，价格也不是可成交报价。使用前请核对 [Twelve Data 的覆盖说明](https://support.twelvedata.com/en/articles/9935903-us-stock-market-data)和账户条款。
 
