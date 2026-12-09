@@ -36,14 +36,22 @@ For every feature:
 1. Confirm the task and obtain explicit agreement before changing the repository.
 2. Check the current branch, working tree, and upstream state. Preserve any existing user changes.
 3. Create a new `feature/<short-name>` branch from current `dev`. Never develop a feature on `main` or directly on `dev`.
-4. Implement only the agreed scope, run relevant tests, and record meaningful evidence.
+4. Implement only the agreed scope in reviewable steps. Commit each meaningful completed step after relevant verification, and record the evidence.
 5. Open a PR from the feature branch to `dev`. Test/review the PR. Merge to `dev` only after it is accepted as OK and the user has approved that merge.
 6. When the intended group of features is integrated and tested on `dev`, open a PR from `dev` to `main`. Merge only after user approval and required checks pass.
 7. Create or deploy a release only from the approved `main` state, after explicit user approval for the release/deployment.
 
 Do not bypass this flow with direct pushes, force pushes, automatic merges, or commits to protected branches. Do not create a release from a feature branch or from `dev`.
 
+A user may explicitly authorize a one-off repository governance change directly on `main`. In that case, keep it separate from feature work and synchronize the same commit to `dev` only when `dev` can fast-forward. This exception does not change the default feature and release workflow.
+
 If the repository is new and `main` has no initial commit, tell the user that an initial `main` commit is needed before `dev` can be based on it. Do not initialize, commit, create `dev`, or push merely because the rule describes that future state; first obtain task-specific agreement.
+
+## Incremental commit history — mandatory
+
+After the user has confirmed a task, break the implementation into small, meaningful steps and commit each completed step separately. Each commit should represent one coherent change, with a descriptive message and its own relevant verification. Do not save an entire multi-step feature as one final commit. A genuinely single-step task may have one commit; do not create artificial commits just to increase the count.
+
+Preserve those step-by-step commits in the feature PR and when integrating into `dev`; do not squash them into one commit by default. Keep the same understandable history when `dev` is merged into `main`. Do not amend or rewrite published commits without the user's explicit agreement. The final handoff should list the meaningful commits so the user can trace and revert a particular step.
 
 ## One AWS account, separate environments
 
