@@ -49,6 +49,8 @@ class ScheduleCliTests(unittest.TestCase):
         self.assertEqual(report.checkpoint, planned)
         markdown = render_markdown(report)
         self.assertIn("美股开盘前", markdown)
+        self.assertIn("实际启动", markdown)
+        self.assertIn("运行开始时间（采集前取时）", markdown)
         self.assertIn("缺失不代表没有交易", markdown)
         evidence = json.loads(render_evidence_json(report))
         self.assertEqual(evidence["checkpoint"]["session_date"], "2026-12-09")

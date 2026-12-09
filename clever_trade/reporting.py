@@ -24,7 +24,7 @@ def render_markdown(report: Report) -> str:
     if report.demo:
         lines += ["", "⚠️ 演示数据：以下价格和新闻均为虚构测试样本，绝不可用于交易。"]
     lines += [
-        "", f"生成时间：{_when(report.generated_at)}",
+        "", f"运行开始时间（采集前取时）：{_when(report.generated_at)}",
         f"新闻窗口：{_when(report.lookback_start)} 至 {_when(report.generated_at)}",
     ]
     if report.checkpoint is None:
@@ -33,7 +33,7 @@ def render_markdown(report: Report) -> str:
         checkpoint = report.checkpoint
         early_close = "；当日提前收盘" if checkpoint.early_close else ""
         lines += [
-            f"采集时间点：{CHECKPOINT_LABELS[checkpoint.code]}；计划 {_when(checkpoint.scheduled_at)}；实际 {_when(report.generated_at)}{early_close}",
+            f"采集时间点：{CHECKPOINT_LABELS[checkpoint.code]}；计划 {_when(checkpoint.scheduled_at)}；实际启动 {_when(report.generated_at)}{early_close}",
             f"交易日历：{checkpoint.market} {checkpoint.session_date.isoformat()}；开盘 {_when(checkpoint.session_open)}；收盘 {_when(checkpoint.session_close)}；参考 {checkpoint.calendar_source}",
         ]
         if checkpoint.code == "us_before_open":
