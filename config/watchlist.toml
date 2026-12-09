@@ -1,0 +1,75 @@
+# Clever-Trade 关注清单。只写公开信息，不要放任何密钥、账号或持仓。
+# 修改后运行离线测试；联网核对 SEC CIK 见 README。
+
+version = 1
+max_primary = 10                 # 主关注股票上限，控制运行时间、限流和成本
+
+[defaults]
+lookback = "auto"                # "auto" = 回看到上一交易日收盘；也可填 1–168 的小时数
+
+# ---- 主关注股票 -------------------------------------------------------------
+# primary_market：上市主市场（ISO MIC：XNAS、XNYS、XETR），供交易日历使用
+# sec_cik：SEC 公司编号；不在 SEC 申报的公司不填
+# quote_symbol：免费行情源使用的代码；没有可用免费行情时不填
+# feeds：公司官方新闻 RSS/Atom；link_prefix 限制只接受该前缀的链接
+# keywords：用于在监管文件中标出“可能相关”
+
+[[watch]]
+symbol = "NVDA"
+name = "NVIDIA"
+primary_market = "XNAS"
+sec_cik = 1045810
+quote_symbol = "NVDA"
+keywords = ["NVIDIA"]
+feeds = [
+  { url = "https://nvidianews.nvidia.com/cats/press_release.xml", publisher = "NVIDIA Newsroom", link_prefix = "https://nvidianews.nvidia.com/" },
+]
+
+[[watch]]
+symbol = "TSLA"
+name = "Tesla"
+primary_market = "XNAS"
+sec_cik = 1318605
+quote_symbol = "TSLA"
+keywords = ["Tesla"]
+# 2026-12-09 未找到可用的官方 RSS；重大事件以 SEC 8-K 为准
+
+[[watch]]
+symbol = "AAPL"
+name = "Apple"
+primary_market = "XNAS"
+sec_cik = 320193
+quote_symbol = "AAPL"
+keywords = ["Apple"]
+feeds = [
+  { url = "https://www.apple.com/newsroom/rss-feed.rss", publisher = "Apple Newsroom", link_prefix = "https://www.apple.com/newsroom/" },
+]
+
+[[watch]]
+symbol = "ANT"
+name = "Anthropic"
+primary_market = "XNAS"
+sec_cik = 2130357
+quote_symbol = "ANT"
+keywords = ["Anthropic"]
+# 2026-11 上市；2026-12-09 未找到可用的官方 RSS；重大事件以 SEC 8-K 为准
+
+[[watch]]
+symbol = "SIE"
+name = "Siemens"
+primary_market = "XETR"
+keywords = ["Siemens"]
+# 不在 SEC 申报；本版没有免费德国行情源。法定 Ad-hoc 公告来源（如 EQS）待后续调研。
+feeds = [
+  { url = "https://press.siemens.com/global/en/rss.xml", publisher = "Siemens Press", link_prefix = "https://press.siemens.com/global/en/" },
+]
+
+# ---- 监管来源 ----------------------------------------------------------------
+
+[regulators.BIS]
+agency = "industry-and-security-bureau"   # Federal Register 机构代码
+keywords = [
+  "semiconductor", "advanced computing", "integrated circuit", "artificial intelligence", "AI",
+  "model weights", "supercomputer", "supercomputing", "data center", "datacenter",
+  "entity list", "China", "PRC", "Chinese", "chip",
+]
