@@ -1,7 +1,7 @@
 # Clever-Trade 方案评审（2026-12-09）
 
 - 评审日期：2026-12-09
-- 评审者：Claude Code（Opus 5.5），应用户要求对 `docs/handoffs/2026-12-09-project-handoff.md` 进行评审
+- 评审者：Claude Code（Opus 5.5），应用户要求对 `docs/handoffs/2026-12-09-codex-project-kickoff.md` 进行评审
 - 评审对象：handoff 文档中的需求、架构与实施顺序，以及评审时的仓库实际状态
 - 文档性质：**评审意见与提议**。除非在下方“决策状态”中标为“已确认”，否则均未获得用户批准，不能当作已定方案直接实施。
 - 读者：之后在本仓库工作的 Codex、Claude 及其他编码代理。开始任何任务前，仍须遵守根目录 `AGENTS.md` / `CLAUDE.md` 的审批与分支流程。
@@ -145,9 +145,9 @@ handoff 尚未选择工具。建议使用 **AWS SAM**：一个 `template.yaml` �
 | R5 | 邮件 | 先确认邮箱服务商；倾向 SMTP + 应用专用密码 | 待用户回答邮箱服务商 |
 | R6 | 交易日历 | 方案 B：自己维护年度休市表 | 2026-12-09 用户确认采用方案 A：社区日历库；在 `feature/market-session-calendar` 实现并测试 |
 | R6b | 休市时的行为 | 配置项，默认跳过并记录 | 2026-12-09 用户确认显示休市并跳过该市场时间点；未批准后台通知 |
-| R7 | IaC | AWS SAM | 待用户确认 |
+| R7 | IaC | AWS SAM | 2026-12-09 用户明确希望使用 AWS CDK，并要求整体功能完成后再考虑部署；SAM 仅保留为评审建议，未采纳 |
 | R8 | 欧洲时段 | 保留，或改为隔夜汇总，或第一版先不做 | 待用户决定 |
-| R9 | 文档结构 | 把现状单独拆出来 | 待用户确认 |
+| R9 | 文档结构 | 把现状单独拆出来 | 2026-12-09 用户确认：旧文档改为 Codex kickoff，另建带日期的 Codex 进度交接；见 `docs/handoffs/2026-12-09-codex-progress-handoff.md` |
 
 ## 5. 建议的下一步
 
@@ -160,7 +160,7 @@ handoff 尚未选择工具。建议使用 **AWS SAM**：一个 `template.yaml` �
 
 ## 6. 参考
 
-- 需求与背景：`docs/handoffs/2026-12-09-project-handoff.md`
+- 需求与背景：`docs/handoffs/2026-12-09-codex-project-kickoff.md`
 - 代理规则：`AGENTS.md`、`CLAUDE.md`
 - 现有实现说明：`README.md`
 - 官方文档入口见 handoff 第 15 节；本文涉及的价格和限制都须在实施时按当时的官方页面重新核实。

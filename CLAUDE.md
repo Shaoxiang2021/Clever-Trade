@@ -10,6 +10,6 @@ Key operating rules:
 4. After the user approves a task, implement it in meaningful steps and make a separate, descriptive commit after each completed and verified step. Do not put an entire multi-step feature into one commit, and do not squash its history into one commit during PR merges by default. A truly single-step change may have one commit. List the important commits in the handoff.
 5. There is one AWS account. Keep approved `dev` and `prod` resources separated inside it; confirm costs before creating resources. Target total project cost is at most €10/month.
 6. The product collects and analyzes data and sends email reports. It must not place stock orders. Use verifiable sources and mark missing or delayed data honestly.
-7. Read `docs/handoffs/2026-12-09-project-handoff.md` for background, then verify the present repository state. Do not assume its historical status is still current.
+7. Read `docs/handoffs/2026-12-09-codex-project-kickoff.md` for background and `docs/handoffs/2026-12-09-codex-progress-handoff.md` for a later snapshot, then verify the present repository state. Do not assume either historical status is still current.
 
 Creating this `CLAUDE.md` and `AGENTS.md` was expressly requested by the user. For later requests, apply the approval process above anew.
