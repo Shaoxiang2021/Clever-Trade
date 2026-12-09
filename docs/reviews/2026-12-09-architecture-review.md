@@ -1,7 +1,7 @@
 # Clever-Trade 方案评审（2026-12-09）
 
 - 评审日期：2026-12-09
-- 评审者：Claude Code（Opus 5.5），应用户要求对 `docs/handoffs/2026-12-09-project-handoff.md` 进行评审
+- 评审者：Claude Code（Opus 5.5），应用户要求对 `docs/handoffs/2026-12-09-codex-project-kickoff.md` 进行评审
 - 评审对象：handoff 文档中的需求、架构与实施顺序，以及评审时的仓库实际状态
 - 文档性质：**评审意见与提议**。除非在下方“决策状态”中标为“已确认”，否则均未获得用户批准，不能当作已定方案直接实施。
 - 读者：之后在本仓库工作的 Codex、Claude 及其他编码代理。开始任何任务前，仍须遵守根目录 `AGENTS.md` / `CLAUDE.md` 的审批与分支流程。
@@ -160,7 +160,7 @@ handoff 尚未选择工具。建议使用 **AWS SAM**：一个 `template.yaml` �
 
 ## 6. 参考
 
-- 需求与背景：`docs/handoffs/2026-12-09-project-handoff.md`
+- 需求与背景：`docs/handoffs/2026-12-09-codex-project-kickoff.md`
 - 代理规则：`AGENTS.md`、`CLAUDE.md`
 - 现有实现说明：`README.md`
 - 官方文档入口见 handoff 第 15 节；本文涉及的价格和限制都须在实施时按当时的官方页面重新核实。

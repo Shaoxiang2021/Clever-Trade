@@ -6,7 +6,7 @@ These rules apply to Codex and any other coding agent working in this repository
 
 Build a personal stock information and analysis assistant for a user in Munich. It collects market data and verifiable news at three scheduled market times, prepares Chinese reports, and sends them by email. The user makes every trading decision manually. Do not implement order placement or automatic trading.
 
-Read `docs/handoffs/2026-12-09-project-handoff.md` for the detailed requirements and current state. Treat that document as historical context: inspect the repository and current AWS state before claiming anything has been implemented or deployed.
+Read `docs/handoffs/2026-12-09-codex-project-kickoff.md` for the original requirements and decisions. Treat it as historical context: inspect the repository and current AWS state before claiming anything has been implemented or deployed.
 
 ## Mandatory approval before each task
 
