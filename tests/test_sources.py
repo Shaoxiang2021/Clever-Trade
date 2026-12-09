@@ -59,6 +59,12 @@ class SourceTests(unittest.TestCase):
         self.assertIsNone(quote)
         self.assertNotIn("secret-test-key", status.detail)
 
+    def test_malformed_provider_metadata_degrades_to_error(self):
+        payload = {"meta": [], "values": [{"datetime": "2026-12-09 15:01:00", "close": "123.45"}]}
+        quote, status = collect_twelve_data_quote(NOW, "key", lambda *_: json.dumps(payload).encode())
+        self.assertIsNone(quote)
+        self.assertEqual(status.status, "error")
+
 
 if __name__ == "__main__":
     unittest.main()

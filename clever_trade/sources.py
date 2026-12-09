@@ -34,7 +34,7 @@ def http_get(url: str, headers: Mapping[str, str], max_bytes: int) -> bytes:
 def _failure(exc: Exception) -> str:
     if isinstance(exc, urllib.error.HTTPError):
         return f"HTTP {exc.code}"
-    if isinstance(exc, (urllib.error.URLError, TimeoutError)):
+    if isinstance(exc, (OSError, TimeoutError)):
         return "network error or timeout"
     return "invalid or oversized source data"
 
@@ -49,7 +49,7 @@ def collect_nvidia_news(
             raise ValueError("unexpected feed type")
         found: dict[str, NewsItem] = {}
         for item in root.findall("./channel/item"):
-            title = (item.findtext("title") or "").strip()
+            title = " ".join((item.findtext("title") or "").split())[:500]
             url = (item.findtext("link") or "").strip()
             published_raw = item.findtext("pubDate")
             if not title or not url.startswith("https://nvidianews.nvidia.com/") or not published_raw:
@@ -60,7 +60,7 @@ def collect_nvidia_news(
             found[url] = NewsItem(title, url, "NVIDIA Newsroom", published, now, "publisher_claim")
         news = tuple(sorted(found.values(), key=lambda entry: entry.published_at, reverse=True))
         return news, SourceResult("NVIDIA Newsroom RSS", "ok", f"checked; {len(news)} item(s) in window", now)
-    except (ValueError, TypeError, ET.ParseError, urllib.error.URLError, TimeoutError) as exc:
+    except (ValueError, TypeError, ET.ParseError, OSError, TimeoutError) as exc:
         return (), SourceResult("NVIDIA Newsroom RSS", "error", _failure(exc), now)
 
 
@@ -89,7 +89,8 @@ def collect_twelve_data_quote(
         if not isinstance(payload.get("values"), list) or not payload["values"]:
             return None, SourceResult(source, "unavailable", "no minute bars returned", now)
         latest = max(payload["values"], key=lambda bar: bar["datetime"])
-        bar_start = datetime.fromisoformat(latest["datetime"]).replace(tzinfo=timezone.utc)
+        bar_start = datetime.fromisoformat(latest["datetime"])
+        bar_start = bar_start.replace(tzinfo=timezone.utc) if bar_start.tzinfo is None else bar_start.astimezone(timezone.utc)
         age = now - bar_start
         if age < timedelta(minutes=-1) or age > timedelta(minutes=20):
             return None, SourceResult(source, "unavailable", "latest minute bar is outside the 20-minute freshness window", now)
@@ -114,5 +115,5 @@ def collect_twelve_data_quote(
             quality_flags=("minute-bar close, not executable quote",),
         )
         return quote, SourceResult(source, "ok", "latest 1-minute bar; partial US venue coverage", now)
-    except (KeyError, ValueError, TypeError, InvalidOperation, urllib.error.URLError, TimeoutError) as exc:
+    except (AttributeError, IndexError, KeyError, ValueError, TypeError, InvalidOperation, OSError, TimeoutError) as exc:
         return None, SourceResult(source, "error", _failure(exc), now)
