@@ -17,7 +17,7 @@ class ScheduleCliTests(unittest.TestCase):
     def test_plan_mode_does_not_fetch_or_write_report(self):
         with tempfile.TemporaryDirectory() as output_dir:
             output = StringIO()
-            with patch("clever_trade.__main__.collect_nvidia_news") as news_fetch, redirect_stdout(output):
+            with patch("clever_trade.__main__.collect_feed") as news_fetch, redirect_stdout(output):
                 result = main(["--mode", "plan", "--date", "2026-03-16", "--output-dir", output_dir])
             self.assertEqual(result, 0)
             self.assertIn("09:30 CET", output.getvalue())
@@ -35,7 +35,7 @@ class ScheduleCliTests(unittest.TestCase):
 
     def test_out_of_window_run_refuses_label_before_fetch(self):
         planned = plan_checkpoints(date(2026, 12, 9))[1]
-        with patch("clever_trade.__main__.collect_nvidia_news") as news_fetch:
+        with patch("clever_trade.__main__.collect_feed") as news_fetch:
             with self.assertRaisesRegex(ValueError, "outside the 5-minute"):
                 live_report(24, planned.code, planned.scheduled_at + timedelta(minutes=6))
             news_fetch.assert_not_called()
@@ -43,9 +43,12 @@ class ScheduleCliTests(unittest.TestCase):
     def test_valid_checkpoint_is_in_report_and_evidence(self):
         planned = plan_checkpoints(date(2026, 12, 9))[1]
         now = planned.scheduled_at + timedelta(minutes=1)
-        with patch("clever_trade.__main__.collect_nvidia_news", return_value=((), SourceResult("NVIDIA Newsroom RSS", "ok", "checked", now))):
-            with patch("clever_trade.__main__.collect_twelve_data_quote", return_value=(None, SourceResult("Twelve Data Basic", "unavailable", "no bar", now))):
-                report = live_report(24, planned.code, now)
+        ok = SourceResult("fixture", "ok", "checked", now)
+        with patch("clever_trade.__main__.collect_feed", return_value=((), ok)), \
+                patch("clever_trade.__main__.collect_sec_filings", return_value=((), ok)), \
+                patch("clever_trade.__main__.collect_bis_documents", return_value=((), ok)), \
+                patch("clever_trade.__main__.collect_twelve_data_quote", return_value=(None, SourceResult("Twelve Data Basic", "unavailable", "no bar", now))):
+            report = live_report(24, planned.code, now)
         self.assertEqual(report.checkpoint, planned)
         markdown = render_markdown(report)
         self.assertIn("美股开盘前", markdown)

@@ -6,26 +6,137 @@ from dataclasses import asdict
 from datetime import date, datetime
 from decimal import Decimal
 import json
+import re
 from zoneinfo import ZoneInfo
 
-from clever_trade.models import Report
+from clever_trade.models import NewsItem, Quote, Report, SourceResult, SymbolSection
 from clever_trade.schedule import CHECKPOINT_LABELS
 
 
 BERLIN = ZoneInfo("Europe/Berlin")
+_MARKDOWN_SPECIAL = re.compile(r"([\\`*_\[\]()#<>|!~{}])")
 
 
 def _when(value: datetime) -> str:
     return value.astimezone(BERLIN).strftime("%Y-%m-%d %H:%M:%S %Z")
 
 
+def _md(text: str) -> str:
+    """External titles are untrusted: neutralise Markdown/HTML so they render as plain text."""
+    return _MARKDOWN_SPECIAL.sub(r"\\\1", " ".join(text.split()))
+
+
+def _status_note(items: tuple[NewsItem, ...], statuses: tuple[SourceResult, ...], what: str) -> list[str]:
+    failed = [status.source for status in statuses if status.status != "ok"]
+    if not failed:
+        return [] if items else [f"本轮成功检查{what}；窗口内未发现新条目。"]
+    names = "、".join(failed)
+    if items:
+        return [f"注意：{names} 检查失败或不完整，以上列表可能不全。"]
+    if len(failed) == len(statuses):
+        return [f"{what}未成功检查（{names}），无法判断是否有新增信息。"]
+    return [f"部分来源检查失败（{names}），无法完整判断是否有新增信息。"]
+
+
+def _item_lines(item: NewsItem) -> list[str]:
+    flags = [tag for tag in item.tags if tag.startswith("feed updated time")]
+    suffix = "；时间为 feed 更新时间，首次发布可能更早" if flags else ""
+    return [f"- {_md(item.title)}（{_when(item.published_at)}，{item.publisher}{suffix}）", f"  来源：{item.url}"]
+
+
+def _quote_lines(quote: Quote | None, status: SourceResult) -> list[str]:
+    if quote is None:
+        return [f"当前可用分钟行情：不可用（{status.detail}）。不要把上一交易日价格当作当前报价。"]
+    return [
+        f"价格：{quote.price} {quote.currency}（{quote.source} 的分钟线收盘价，并非可成交报价）",
+        f"场所：{quote.venue}；时段：{quote.session}",
+        f"数据分钟起点：{_when(quote.bar_start)}；采集时间：{_when(quote.fetched_at)}",
+        f"成交量：{quote.volume if quote.volume is not None else '不可用'}；区间：{quote.volume_interval}；覆盖：{quote.volume_scope}",
+        f"数据说明：{'；'.join(quote.quality_flags) if quote.quality_flags else '无额外标记'}",
+        f"行情来源：{quote.source_url}",
+    ]
+
+
+def _overview_cell(items: tuple[NewsItem, ...], statuses: tuple[SourceResult, ...], missing: str) -> str:
+    if not statuses:
+        return missing
+    if all(status.status != "ok" for status in statuses):
+        return "检查失败"
+    partial = "（部分失败）" if any(status.status != "ok" for status in statuses) else ""
+    return f"{len(items)} 条{partial}"
+
+
+def _overview(report: Report) -> list[str]:
+    lines = ["| 代码 | 公司 | 行情 | 公司公告 | SEC 文件 |", "| --- | --- | --- | --- | --- |"]
+    for section in report.sections:
+        quote = f"{section.quote.price} {section.quote.currency}" if section.quote else "不可用"
+        filing_statuses = (section.filing_status,) if section.filing_status else ()
+        lines.append(
+            f"| {section.symbol} | {_md(section.name)} | {quote} | "
+            f"{_overview_cell(section.releases, section.release_statuses, '未配置')} | "
+            f"{_overview_cell(section.filings, filing_statuses, '不适用')} |"
+        )
+    relevant = sum("possibly relevant" in item.tags for item in report.regulatory)
+    if report.regulatory_statuses:
+        lines += ["", f"监管文件：{_overview_cell(report.regulatory, report.regulatory_statuses, '未配置')}，其中可能相关 {relevant} 条。"]
+    return lines
+
+
+def _section(section: SymbolSection) -> list[str]:
+    lines = ["", f"## {section.symbol} · {_md(section.name)}（主市场 {section.primary_market}）", "", "### 行情与成交量"]
+    lines += _quote_lines(section.quote, section.quote_status)
+    lines += ["", "### 公司官方新闻"]
+    if not section.release_statuses:
+        lines.append("未配置可用的官方新闻 RSS；重大事件以 SEC 8-K 等法定披露为准。")
+    else:
+        for item in section.releases:
+            lines += _item_lines(item)
+        if section.releases:
+            lines.append("以上仅是发布方标题与发布时间；未核验全文，不自动判定利好/利空。")
+        lines += _status_note(section.releases, section.release_statuses, "官方新闻源")
+    lines += ["", "### SEC 文件"]
+    if section.filing_status is None:
+        lines.append("该公司不在 SEC 申报；本版尚未接入其所在市场的法定披露来源。")
+    else:
+        for item in section.filings:
+            lines += _item_lines(item)
+        if section.filings:
+            lines.append("以上来自 SEC 文件元数据（表单类型和事项编号的固定翻译），未阅读正文；具体内容以原文为准。")
+        lines += _status_note(section.filings, (section.filing_status,), "SEC EDGAR")
+    return lines
+
+
+def _regulatory(report: Report) -> list[str]:
+    if not report.regulatory_statuses:
+        return []
+    lines = ["", "## 监管动态"]
+    ordered = sorted(report.regulatory, key=lambda item: "possibly relevant" not in item.tags)
+    for item in ordered:
+        if "possibly relevant" in item.tags:
+            matched = [tag.split(":", 1)[1] for tag in item.tags if tag.startswith("keyword:")]
+            mentions = [tag.split(":", 1)[1] for tag in item.tags if tag.startswith("mentions:")]
+            reason = "；".join(part for part in (
+                f"关键词：{', '.join(matched)}" if matched else "",
+                f"提及：{', '.join(mentions)}" if mentions else "",
+            ) if part)
+            lines.append(f"- ⚑ 可能相关（{reason}）：{_md(item.title)}（发布日期 {item.published_at.date().isoformat()}）")
+        else:
+            lines.append(f"- {_md(item.title)}（发布日期 {item.published_at.date().isoformat()}）")
+        lines.append(f"  来源：{item.url}")
+    if report.regulatory:
+        lines.append("“可能相关”只是关键词匹配，不代表已确认影响；正式规则的生效日期和适用范围以原文为准。")
+    lines += _status_note(report.regulatory, report.regulatory_statuses, "监管来源")
+    return lines
+
+
 def render_markdown(report: Report) -> str:
-    lines = [f"# {report.symbol} 本地信息简报"]
+    symbols = "、".join(section.symbol for section in report.sections)
+    lines = [f"# 关注清单信息简报（{symbols}）"]
     if report.demo:
         lines += ["", "⚠️ 演示数据：以下价格和新闻均为虚构测试样本，绝不可用于交易。"]
     lines += [
         "", f"运行开始时间（采集前取时）：{_when(report.generated_at)}",
-        f"新闻窗口：{_when(report.lookback_start)} 至 {_when(report.generated_at)}",
+        f"新闻窗口：{_when(report.lookback_start)} 至 {_when(report.generated_at)}（{report.lookback_basis}）",
     ]
     if report.checkpoint is None:
         lines.append("采集时间点：手动运行；未标记为三个预设时间点之一。")
@@ -38,35 +149,14 @@ def render_markdown(report: Report) -> str:
         ]
         if checkpoint.code == "us_before_open":
             lines.append("美股开盘前：免费分钟行情可能没有盘前数据；缺失不代表没有交易。")
-    lines += ["", "## 行情与成交量"]
-    if report.quote is None:
-        lines.append("当前可用分钟行情：不可用。不要把上一交易日价格当作当前报价。")
-    else:
-        quote = report.quote
-        lines += [
-            f"价格：{quote.price} {quote.currency}（{quote.source} 的分钟线收盘价，并非可成交报价）",
-            f"标的/场所：{quote.symbol}；{quote.venue}；时段：{quote.session}",
-            f"数据分钟起点：{_when(quote.bar_start)}；采集时间：{_when(quote.fetched_at)}",
-            f"成交量：{quote.volume if quote.volume is not None else '不可用'}；区间：{quote.volume_interval}；覆盖：{quote.volume_scope}",
-            f"数据说明：{'；'.join(quote.quality_flags) if quote.quality_flags else '无额外标记'}",
-            f"行情来源：{quote.source_url}",
-        ]
-    lines += ["", "## 新增官方新闻线索"]
-    if report.news:
-        for item in report.news:
-            lines += [
-                f"- {item.title}（{_when(item.published_at)}，{item.publisher}）",
-                f"  来源：{item.url}",
-            ]
-        lines.append("以上仅是发布方标题与发布时间；外部标题视为不可信文本，未核验全文或独立证据，不自动判定利好/利空。")
-    elif any(source.source == "NVIDIA Newsroom RSS" and source.status == "ok" for source in report.sources):
-        lines.append("本轮成功检查 NVIDIA 官方新闻源；设定时间窗口内未发现新条目。")
-    else:
-        lines.append("官方新闻源未成功检查，无法判断是否有新增新闻。")
+    lines += ["", "## 概览"] + _overview(report)
+    for section in report.sections:
+        lines += _section(section)
+    lines += _regulatory(report)
     lines += [
-        "", "## 市场影响与判断边界",
-        "本版尚未接入欧洲市场、美国指数/同行及 SEC 原始文件，不能判断这些因素对股价的影响。",
-        "未提供利好/利空评分或当日涨跌预测；新闻标题和局部成交量不足以构成交易信号。",
+        "", "## 判断边界",
+        "本版未接入欧洲市场联动、指数/同行比较及文件正文分析，不能判断这些因素对股价的影响。",
+        "未提供利好/利空评分或当日涨跌预测；标题、文件类型和局部成交量不足以构成交易信号。",
         "", "## 数据源状态",
     ]
     for source in report.sources:

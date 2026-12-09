@@ -9,39 +9,111 @@ import os
 from pathlib import Path
 from uuid import uuid4
 
-from clever_trade.models import NewsItem, Quote, Report, SourceResult
+from clever_trade.config import DEFAULT_PATH, AppConfig, ConfigError, Watch, load_config, verify_sec_ciks
+from clever_trade.filings import collect_sec_filings, user_agent_from_env
+from clever_trade.localenv import load_env_file
+from clever_trade.models import NewsItem, Quote, Report, SourceResult, SymbolSection
+from clever_trade.regulatory import collect_bis_documents
 from clever_trade.reporting import render_evidence_json, render_markdown
-from clever_trade.schedule import BERLIN, CHECKPOINT_LABELS, plan_checkpoints, resolve_checkpoint
-from clever_trade.sources import collect_nvidia_news, collect_twelve_data_quote
+from clever_trade.schedule import BERLIN, CHECKPOINT_LABELS, auto_lookback_start, plan_checkpoints, resolve_checkpoint
+from clever_trade.sources import collect_feed, collect_twelve_data_quote
 
 
 def fixture_report() -> Report:
     now = datetime(2026, 12, 9, 15, 2, tzinfo=timezone.utc)
-    return Report(
-        symbol="NVDA", generated_at=now, lookback_start=now - timedelta(hours=24),
+    fixture = SourceResult("FICTIONAL FIXTURE", "ok", "offline test data only", now)
+    first = SymbolSection(
+        symbol="DEMO", name="Fictional Demo Corp", primary_market="XNAS",
         quote=Quote(
-            symbol="NVDA", venue="FICTIONAL TEST VENUE", currency="USD", session="regular",
+            symbol="DEMO", venue="FICTIONAL TEST VENUE", currency="USD", session="regular",
             source="FICTIONAL FIXTURE", source_url="https://example.invalid/fixture",
             bar_start=now - timedelta(minutes=1), fetched_at=now,
             price=Decimal("100.00"), volume=500, volume_interval="1 minute",
             volume_scope="FICTIONAL TEST DATA; not a market-wide figure",
         ),
-        news=(NewsItem(
+        quote_status=fixture,
+        releases=(NewsItem(
             "演示公告（虚构）", "https://example.invalid/fixture-news", "FICTIONAL FIXTURE",
-            now - timedelta(hours=2), now, "publisher_claim",
+            now - timedelta(hours=2), now, "publisher_claim", "company_release", "DEMO",
         ),),
-        sources=(SourceResult("FICTIONAL FIXTURE", "ok", "offline test data only", now),),
+        release_statuses=(fixture,),
+        filings=(NewsItem(
+            "DEMO 提交 SEC 8-K：重大事件报告；事项：8.01 其他事项（虚构）", "https://example.invalid/fixture-filing",
+            "FICTIONAL FIXTURE", now - timedelta(hours=3), now, "filing_metadata", "sec_filing", "DEMO", ("8-K", "8-K 8.01"),
+        ),),
+        filing_status=fixture,
+    )
+    second = SymbolSection(
+        symbol="DEMOX", name="Fictional Xetra AG", primary_market="XETR",
+        quote=None, quote_status=SourceResult("FICTIONAL FIXTURE", "unavailable", "no quote source configured", now),
+        releases=(), release_statuses=(), filings=(), filing_status=None,
+    )
+    return Report(
+        generated_at=now, lookback_start=now - timedelta(hours=24), lookback_basis="演示：固定 24 小时",
+        sections=(first, second),
+        regulatory=(NewsItem(
+            "BIS 通知：Fictional semiconductor notice", "https://example.invalid/fixture-regulation",
+            "FICTIONAL FIXTURE", now - timedelta(hours=5), now, "official_publication", "regulator", "BIS",
+            ("Notice", "publication date only", "possibly relevant", "keyword:semiconductor"),
+        ),),
+        regulatory_statuses=(fixture,),
         demo=True,
     )
 
 
-def live_report(lookback_hours: int, checkpoint_code: str | None = None, now: datetime | None = None) -> Report:
+def _collect_section(watch: Watch, now: datetime, lookback_start: datetime, sec_user_agent: str | None, quote_key: str | None) -> SymbolSection:
+    if watch.quote_symbol:
+        quote, quote_status = collect_twelve_data_quote(now, quote_key, symbol=watch.quote_symbol)
+    else:
+        quote, quote_status = None, SourceResult(f"行情 ({watch.symbol})", "unavailable", "no free quote source configured", now)
+    releases: list[NewsItem] = []
+    release_statuses = []
+    for feed in watch.feeds:
+        items, status = collect_feed(now, lookback_start, feed.url, feed.publisher, feed.link_prefix, watch.symbol)
+        releases.extend(items)
+        release_statuses.append(status)
+    filings, filing_status = ((), None)
+    if watch.sec_cik is not None:
+        filings, filing_status = collect_sec_filings(now, lookback_start, sec_user_agent, watch.sec_cik, watch.symbol)
+    return SymbolSection(
+        symbol=watch.symbol, name=watch.name, primary_market=watch.primary_market,
+        quote=quote, quote_status=quote_status,
+        releases=tuple(sorted(releases, key=lambda item: item.published_at, reverse=True)),
+        release_statuses=tuple(release_statuses),
+        filings=filings, filing_status=filing_status,
+    )
+
+
+def live_report(
+    lookback_hours: int | None = None,
+    checkpoint_code: str | None = None,
+    now: datetime | None = None,
+    config: AppConfig | None = None,
+) -> Report:
     now = now or datetime.now(timezone.utc)
+    config = config or load_config()
     checkpoint = resolve_checkpoint(checkpoint_code, now) if checkpoint_code else None
-    lookback_start = now - timedelta(hours=lookback_hours)
-    news, news_status = collect_nvidia_news(now, lookback_start)
-    quote, quote_status = collect_twelve_data_quote(now, os.environ.get("TWELVE_DATA_API_KEY"))
-    return Report("NVDA", now, lookback_start, quote, news, (quote_status, news_status), checkpoint=checkpoint)
+    lookback = lookback_hours if lookback_hours is not None else config.lookback
+    if lookback == "auto":
+        lookback_start, basis = auto_lookback_start(now)
+    else:
+        lookback_start, basis = now - timedelta(hours=lookback), f"固定回看 {lookback} 小时"
+    sec_user_agent = user_agent_from_env()
+    quote_key = os.environ.get("TWELVE_DATA_API_KEY")
+    sections = tuple(_collect_section(watch, now, lookback_start, sec_user_agent, quote_key) for watch in config.watch)
+    regulatory: list[NewsItem] = []
+    regulatory_statuses = []
+    for regulator in config.regulators:
+        items, status = collect_bis_documents(
+            now, lookback_start, agency=regulator.agency, keywords=regulator.keywords,
+            symbol_keywords=config.symbol_keywords(), name=regulator.name,
+        )
+        regulatory.extend(items)
+        regulatory_statuses.append(status)
+    return Report(
+        generated_at=now, lookback_start=lookback_start, lookback_basis=basis, sections=sections,
+        regulatory=tuple(regulatory), regulatory_statuses=tuple(regulatory_statuses), checkpoint=checkpoint,
+    )
 
 
 def print_plan(day: date) -> None:
@@ -59,15 +131,42 @@ def print_plan(day: date) -> None:
     print("仅为计划时间；临时停市或交易所改期须以交易所最新公告为准。")
 
 
+def check_config(config: AppConfig) -> int:
+    print(f"配置有效：{len(config.watch)} 只主关注股票（上限 {config.max_primary}）；回看 {config.lookback}")
+    for watch in config.watch:
+        parts = [
+            f"SEC CIK {watch.sec_cik}" if watch.sec_cik else "不在 SEC 申报",
+            f"行情 {watch.quote_symbol}" if watch.quote_symbol else "无免费行情",
+            f"{len(watch.feeds)} 个官方 feed",
+        ]
+        print(f"- {watch.symbol} {watch.name}（{watch.primary_market}）：{'；'.join(parts)}")
+    for regulator in config.regulators:
+        print(f"- 监管 {regulator.name}：{regulator.agency}；{len(regulator.keywords)} 个关键词")
+    user_agent = user_agent_from_env()
+    if not user_agent:
+        print("未设置 SEC_USER_AGENT，跳过联网核对 CIK。")
+        return 0
+    try:
+        problems = verify_sec_ciks(config, user_agent)
+    except (ValueError, OSError, TimeoutError):
+        print("SEC 代码表获取失败，CIK 未核对。")
+        return 1
+    for problem in problems:
+        print(f"CIK 问题：{problem}")
+    print("CIK 与 SEC 官方代码表一致。" if not problems else "请修正以上 CIK 问题。")
+    return 1 if problems else 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="NVDA read-only local information brief")
-    parser.add_argument("--mode", choices=("demo", "live", "plan"), required=True)
+    parser = argparse.ArgumentParser(description="Read-only local watchlist information brief")
+    parser.add_argument("--mode", choices=("demo", "live", "plan", "check-config"), required=True)
+    parser.add_argument("--config", type=Path, default=DEFAULT_PATH, help="watchlist TOML (default: config/watchlist.toml)")
     parser.add_argument("--output-dir", type=Path, default=Path("reports"))
-    parser.add_argument("--lookback-hours", type=int, default=24)
+    parser.add_argument("--lookback-hours", type=int, help="override the configured lookback (1-168 hours)")
     parser.add_argument("--date", help="plan mode only: Berlin date in YYYY-MM-DD format (default: today)")
     parser.add_argument("--checkpoint", choices=tuple(CHECKPOINT_LABELS), help="live mode only: mark a run within 5 minutes of this checkpoint")
     args = parser.parse_args(argv)
-    if not 1 <= args.lookback_hours <= 168:
+    if args.lookback_hours is not None and not 1 <= args.lookback_hours <= 168:
         parser.error("--lookback-hours must be between 1 and 168")
     if args.date and args.mode != "plan":
         parser.error("--date is only valid with --mode plan")
@@ -80,13 +179,24 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             parser.error(str(exc))
         return 0
+    config = None
+    if args.mode in ("live", "check-config"):
+        try:
+            load_env_file()
+            config = load_config(args.config)
+        except ConfigError as exc:
+            parser.error(f"invalid config: {exc}")
+        except (ValueError, OSError) as exc:
+            parser.error(f"cannot read local .env: {exc}")
+    if args.mode == "check-config":
+        return check_config(config)
     try:
-        report = fixture_report() if args.mode == "demo" else live_report(args.lookback_hours, args.checkpoint)
+        report = fixture_report() if args.mode == "demo" else live_report(args.lookback_hours, args.checkpoint, config=config)
     except ValueError as exc:
         parser.error(str(exc))
     args.output_dir.mkdir(parents=True, exist_ok=True)
     checkpoint_name = f"{report.checkpoint.code}-" if report.checkpoint else ""
-    run_name = f"nvda-{checkpoint_name}{report.generated_at.strftime('%Y%m%dT%H%M%SZ')}-{uuid4().hex[:8]}"
+    run_name = f"brief-{checkpoint_name}{report.generated_at.strftime('%Y%m%dT%H%M%SZ')}-{uuid4().hex[:8]}"
     markdown_path = args.output_dir / f"{run_name}.md"
     evidence_path = args.output_dir / f"{run_name}.json"
     with markdown_path.open("x", encoding="utf-8") as target:

@@ -1,4 +1,4 @@
-"""Bounded, read-only collectors for the first NVDA prototype."""
+"""Bounded, read-only collectors for company feeds and minute quotes."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from zoneinfo import ZoneInfo
 from clever_trade.models import NewsItem, Quote, SourceResult
 
 
-RSS_URL = "https://nvidianews.nvidia.com/cats/press_release.xml"
 TWELVE_DATA_URL = "https://api.twelvedata.com/time_series"
 TWELVE_DATA_PUBLIC_URL = "https://twelvedata.com/docs"
 Fetch = Callable[[str, Mapping[str, str], int], bytes]
@@ -39,39 +38,76 @@ def _failure(exc: Exception) -> str:
     return "invalid or oversized source data"
 
 
-def collect_nvidia_news(
-    now: datetime, lookback_start: datetime, fetch: Fetch = http_get
-) -> tuple[tuple[NewsItem, ...], SourceResult]:
-    try:
-        raw = fetch(RSS_URL, {}, 2_000_000)
-        root = ET.fromstring(raw)
-        if root.tag != "rss":
-            raise ValueError("unexpected feed type")
-        found: dict[str, NewsItem] = {}
+ATOM = "{http://www.w3.org/2005/Atom}"
+
+
+def _clean_title(text: str | None) -> str:
+    return " ".join((text or "").split())[:500]
+
+
+def _feed_entries(root: ET.Element) -> list[tuple[str, str, datetime, bool]]:
+    """Return (title, link, timestamp, timestamp_is_update_time) for RSS 2.0 or Atom."""
+    entries = []
+    if root.tag == "rss":
         for item in root.findall("./channel/item"):
-            title = " ".join((item.findtext("title") or "").split())[:500]
-            url = (item.findtext("link") or "").strip()
             published_raw = item.findtext("pubDate")
-            if not title or not url.startswith("https://nvidianews.nvidia.com/") or not published_raw:
+            if not published_raw:
                 continue
-            published = parsedate_to_datetime(published_raw).astimezone(timezone.utc)
-            if not lookback_start <= published <= now:
+            published = parsedate_to_datetime(published_raw)
+            entries.append((_clean_title(item.findtext("title")), (item.findtext("link") or "").strip(), published, False))
+    elif root.tag == f"{ATOM}feed":
+        for entry in root.findall(f"{ATOM}entry"):
+            link = next(
+                (node.get("href", "") for node in entry.findall(f"{ATOM}link") if node.get("rel", "alternate") == "alternate"),
+                "",
+            ).strip()
+            published_raw = entry.findtext(f"{ATOM}published")
+            stamp_raw = published_raw or entry.findtext(f"{ATOM}updated")
+            if not stamp_raw:
                 continue
-            found[url] = NewsItem(title, url, "NVIDIA Newsroom", published, now, "publisher_claim")
+            stamp = datetime.fromisoformat(stamp_raw.strip())
+            entries.append((_clean_title(entry.findtext(f"{ATOM}title")), link, stamp, published_raw is None))
+    else:
+        raise ValueError("unexpected feed type")
+    return entries
+
+
+def collect_feed(
+    now: datetime,
+    lookback_start: datetime,
+    url: str,
+    publisher: str,
+    link_prefix: str,
+    subject: str,
+    fetch: Fetch = http_get,
+) -> tuple[tuple[NewsItem, ...], SourceResult]:
+    """Official company RSS/Atom headlines; only links under link_prefix are accepted."""
+    source = f"{publisher} feed"
+    try:
+        root = ET.fromstring(fetch(url, {}, 2_000_000))
+        found: dict[str, NewsItem] = {}
+        for title, link, stamp, is_update_time in _feed_entries(root):
+            if not title or not link.startswith(link_prefix) or stamp.tzinfo is None:
+                continue
+            stamp = stamp.astimezone(timezone.utc)
+            if not lookback_start <= stamp <= now:
+                continue
+            tags = ("feed updated time; first publication may be earlier",) if is_update_time else ()
+            found[link] = NewsItem(title, link, publisher, stamp, now, "publisher_claim", "company_release", subject, tags)
         news = tuple(sorted(found.values(), key=lambda entry: entry.published_at, reverse=True))
-        return news, SourceResult("NVIDIA Newsroom RSS", "ok", f"checked; {len(news)} item(s) in window", now)
+        return news, SourceResult(source, "ok", f"checked; {len(news)} item(s) in window", now)
     except (ValueError, TypeError, ET.ParseError, OSError, TimeoutError) as exc:
-        return (), SourceResult("NVIDIA Newsroom RSS", "error", _failure(exc), now)
+        return (), SourceResult(source, "error", _failure(exc), now)
 
 
 def collect_twelve_data_quote(
-    now: datetime, api_key: str | None, fetch: Fetch = http_get
+    now: datetime, api_key: str | None, fetch: Fetch = http_get, symbol: str = "NVDA"
 ) -> tuple[Quote | None, SourceResult]:
-    source = "Twelve Data Basic"
+    source = f"Twelve Data Basic ({symbol})"
     if not api_key:
         return None, SourceResult(source, "unavailable", "TWELVE_DATA_API_KEY not configured", now)
     params = urllib.parse.urlencode({
-        "symbol": "NVDA", "interval": "1min", "outputsize": "2", "timezone": "UTC"
+        "symbol": symbol, "interval": "1min", "outputsize": "2", "timezone": "UTC"
     })
     url = f"{TWELVE_DATA_URL}?{params}"
     try:
@@ -84,7 +120,7 @@ def collect_twelve_data_quote(
             detail = f"provider rejected request (code {code})" if isinstance(code, int) else "provider rejected request"
             return None, SourceResult(source, "error", detail, now)
         meta = payload["meta"]
-        if meta.get("symbol") != "NVDA" or meta.get("interval") != "1min":
+        if meta.get("symbol") != symbol or meta.get("interval") != "1min":
             raise ValueError("unexpected symbol or interval")
         if not isinstance(payload.get("values"), list) or not payload["values"]:
             return None, SourceResult(source, "unavailable", "no minute bars returned", now)
@@ -100,7 +136,7 @@ def collect_twelve_data_quote(
         local = bar_start.astimezone(ZoneInfo("America/New_York"))
         regular = local.weekday() < 5 and (9, 30) <= (local.hour, local.minute) < (16, 0)
         quote = Quote(
-            symbol="NVDA",
+            symbol=symbol,
             venue=f"US partial free feed; listed on {meta.get('exchange') or 'unknown exchange'}",
             currency=meta["currency"],
             session="regular" if regular else "unclassified",
