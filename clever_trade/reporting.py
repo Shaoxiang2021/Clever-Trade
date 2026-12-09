@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 import json
 from zoneinfo import ZoneInfo
 
 from clever_trade.models import Report
+from clever_trade.schedule import CHECKPOINT_LABELS
 
 
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -25,8 +26,19 @@ def render_markdown(report: Report) -> str:
     lines += [
         "", f"生成时间：{_when(report.generated_at)}",
         f"新闻窗口：{_when(report.lookback_start)} 至 {_when(report.generated_at)}",
-        "", "## 行情与成交量",
     ]
+    if report.checkpoint is None:
+        lines.append("采集时间点：手动运行；未标记为三个预设时间点之一。")
+    else:
+        checkpoint = report.checkpoint
+        early_close = "；当日提前收盘" if checkpoint.early_close else ""
+        lines += [
+            f"采集时间点：{CHECKPOINT_LABELS[checkpoint.code]}；计划 {_when(checkpoint.scheduled_at)}；实际 {_when(report.generated_at)}{early_close}",
+            f"交易日历：{checkpoint.market} {checkpoint.session_date.isoformat()}；开盘 {_when(checkpoint.session_open)}；收盘 {_when(checkpoint.session_close)}；参考 {checkpoint.calendar_source}",
+        ]
+        if checkpoint.code == "us_before_open":
+            lines.append("美股开盘前：免费分钟行情可能没有盘前数据；缺失不代表没有交易。")
+    lines += ["", "## 行情与成交量"]
     if report.quote is None:
         lines.append("当前可用分钟行情：不可用。不要把上一交易日价格当作当前报价。")
     else:
@@ -66,6 +78,8 @@ def render_markdown(report: Report) -> str:
 def render_evidence_json(report: Report) -> str:
     def encode(value: object) -> str:
         if isinstance(value, datetime):
+            return value.isoformat()
+        if isinstance(value, date):
             return value.isoformat()
         if isinstance(value, Decimal):
             return str(value)
