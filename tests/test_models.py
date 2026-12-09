@@ -25,6 +25,14 @@ class ModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             NewsItem("title", "http://example.test", "publisher", NOW, NOW, "publisher_claim")
 
+    def test_news_defaults_keep_existing_callers_compatible(self):
+        item = NewsItem("title", "https://example.test/a", "publisher", NOW, NOW, "publisher_claim")
+        self.assertEqual((item.category, item.subject, item.tags), ("company_release", "", ()))
+
+    def test_news_rejects_mutable_tags(self):
+        with self.assertRaises(ValueError):
+            NewsItem("t", "https://example.test/a", "p", NOW, NOW, "filing_metadata", "sec_filing", "NVDA", ["8-K"])
+
     def test_report_rejects_future_lookback(self):
         source = SourceResult("fixture", "ok", "loaded", NOW)
         with self.assertRaises(ValueError):

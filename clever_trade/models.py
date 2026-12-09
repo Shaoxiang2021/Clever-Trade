@@ -45,13 +45,18 @@ class NewsItem:
     publisher: str
     published_at: datetime
     fetched_at: datetime
-    evidence_status: Literal["publisher_claim", "filing_metadata"]
+    evidence_status: Literal["publisher_claim", "filing_metadata", "official_publication"]
+    category: Literal["company_release", "sec_filing", "regulator"] = "company_release"
+    subject: str = ""
+    tags: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         require_aware(self.published_at)
         require_aware(self.fetched_at)
         if not self.url.startswith("https://"):
             raise ValueError("news URL must be HTTPS")
+        if not isinstance(self.tags, tuple):
+            raise ValueError("tags must be a tuple")
 
 
 @dataclass(frozen=True)
