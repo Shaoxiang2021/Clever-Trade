@@ -34,6 +34,9 @@ class RepoConfigTests(unittest.TestCase):
         self.assertEqual((siemens.primary_market, siemens.sec_cik, siemens.quote_symbol), ("XETR", None, None))
         self.assertEqual(config.regulators[0].agency, "industry-and-security-bureau")
         self.assertEqual(config.symbol_keywords()["ANT"], ("Anthropic",))
+        self.assertEqual([item.symbol for item in config.benchmarks], ["QQQ", "SPY", "SMH"])
+        self.assertEqual({item.symbol: item.benchmark for item in config.watch},
+                         {"NVDA": "SMH", "TSLA": "QQQ", "AAPL": "QQQ", "ANT": "QQQ", "SIE": None})
 
 
 class ValidationTests(unittest.TestCase):
@@ -67,6 +70,20 @@ class ValidationTests(unittest.TestCase):
         self.assertRejected(variant(watch__0__feeds=[feed]), "https://")
         feed = {"url": "https://example.test/rss", "publisher": "X", "link_prefix": "https://example.test"}
         self.assertRejected(variant(watch__0__feeds=[feed]), "must end with '/'")
+
+    def test_benchmarks_must_exist_and_respect_rate_limit(self):
+        self.assertRejected(variant(watch__0__benchmark="XLK"), "not listed in [market] benchmarks")
+        data = variant()
+        data["market"]["benchmarks"].append(dict(data["market"]["benchmarks"][0]))
+        self.assertRejected(data, "duplicate symbol")
+        data = variant()
+        data["market"]["benchmarks"] += [{"symbol": "DIA", "name": "x"}, {"symbol": "IWM", "name": "y"}]
+        self.assertRejected(data, "exceed the free limit of 8 per minute")
+        self.assertRejected(variant(market=...), "not listed in [market] benchmarks")
+        data = variant(market=...)
+        for entry in data["watch"]:
+            entry.pop("benchmark", None)
+        self.assertEqual(parse_config(data).benchmarks, ())
 
     def test_numeric_lookback_is_accepted(self):
         self.assertEqual(parse_config(variant(defaults__lookback=72)).lookback, 72)

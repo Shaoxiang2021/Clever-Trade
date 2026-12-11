@@ -70,7 +70,7 @@ chmod 600 .env
 | 公司官方 RSS/Atom | 新闻稿标题、时间、链接 | 只接受配置中 `link_prefix` 下的链接。Apple 的 Atom 只有更新时间，报告会注明首次发布可能更早。TSLA、ANT 在 2026-12-09 未找到可用的官方 RSS，以 SEC 8-K 为准 |
 | [SEC EDGAR](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) | 白名单内的表单：8-K、10-Q、10-K、NT 10-Q/10-K、3、4、144、S-3、424B*、13D/13G | 只用元数据，不读正文。8-K 事项编号按固定表翻译成中文（如 2.02 财报、5.02 高管变动） |
 | [Federal Register](https://www.federalregister.gov/developers/documentation/api/v1) | BIS 发布的全部文件 | 按发布日期（仅精确到日）。区分正式规则、拟议规则和通知；不删除任何文件，只把命中关键词或提及关注公司的标为“⚑ 可能相关” |
-| Twelve Data（可选） | 1 分钟行情 | 见下文；SIE 没有免费德国行情源 |
+| Twelve Data（可选） | 最新成交、昨收、开盘、日内和 52 周区间；大盘与板块 ETF | 见下文；SIE 没有免费德国行情源 |
 
 SEC 要求请求头声明联系人，填在下一节的本地 `.env` 里即可；未设置时 SEC 部分会标为“不可用”。该值只用于 HTTP 请求头，不会写入报告、证据包或来源状态。SEC 的访问频率上限是每秒 10 次，本程序每次运行每家公司只请求一次。
 
@@ -94,13 +94,20 @@ SIE（西门子）不在 SEC 申报；它的法定 Ad-hoc 公告（例如 EQS）
 
 超出窗口或该市场休市时，命令会在联网前拒绝打标，不会把任意时间的运行伪装成预定采集。报告和 JSON 证据包同时记录计划时间、实际运行开始时间和日历来源；当前尚未单独记录请求完成时间。未指定 `--checkpoint` 的 `live` 仍可随时手动运行，但报告会注明它不是预设时间点。Nasdaq 日历在所用库中映射到 XNYS 的美国股票常规交易日历；临时停市、日历修订和交易所特别安排，仍须以 [Nasdaq 官方日历](https://www.nasdaq.com/market-activity/stock-market-holiday-schedule)及 [Deutsche Börse 官方日历](https://cashmarket.deutsche-boerse.com/cash-en/trading/trading-calendar-and-trading-hours)的最新公告为准。
 
-## 可选：免费分钟行情
+## 可选：行情与价格背景
 
-如需测试盘中行情，自己在 [Twelve Data](https://twelvedata.com/pricing) 注册免费 Basic 账户，把 API key 填进本地 `.env` 的 `TWELVE_DATA_API_KEY`，**不要发到聊天、写进仓库或放进报告**。
+如需行情，自己在 [Twelve Data](https://twelvedata.com/pricing) 注册免费 Basic 账户，把 API key 填进本地 `.env` 的 `TWELVE_DATA_API_KEY`，**不要发到聊天、写进仓库或放进报告**。
 
-免费 Basic 账户有使用额度和权限限制，可能不包含盘前/盘后行情。此原型只读取最新 1 分钟线；超过 20 分钟的数据不显示为当前行情。其免费美国盘中数据仅覆盖部分无需额外交易所许可的场所，据供应商说明约占美国总成交量的 5%，因此报告中的分钟成交量**不是美股全市场成交量**，价格也不是可成交报价。使用前请核对 [Twelve Data 的覆盖说明](https://support.twelvedata.com/en/articles/9935903-us-stock-market-data)和账户条款。
+每只股票显示：最新价、**较昨收涨跌幅**、**开盘跳空**（开盘价相对昨收）、日内区间和 52 周区间。涨跌幅和跳空由程序用昨收自己计算，不直接用供应商给的百分比。
 
-免费 Basic 账户每分钟约 8 次请求；当前 4 个美股行情代码在额度内，超过时多出的请求会被标为失败，而不是静默跳过。
+**大盘与板块**：`config/watchlist.toml` 的 `[market]` 列出作为参照的 ETF（默认 QQQ 纳指 100、SPY 标普 500、SMH 半导体），每只股票可以用 `benchmark` 指定对比哪一个（默认 NVDA 对比 SMH，TSLA、AAPL、ANT 对比 QQQ）。报告里的“**相对基准**”= 个股较昨收涨跌幅 − 基准较昨收涨跌幅，单位是百分点。只有两者都有行情、并且交易状态相同（都在交易或都已收盘）时才计算，否则写“不可比”。它只是参考，不构成交易信号。
+
+限制：
+- 免费版**没有盘前和盘后数据**。“美股开盘前”那封显示的是上一交易日收盘；“开盘跳空”要到开盘后才有意义。
+- 美股收盘时，行情明确标为“上一交易时段的数据，非实时”。交易时段内超过 20 分钟没有更新，会标为不新鲜。
+- 免费美国数据只覆盖部分无需额外交易所许可的场所（据供应商说明约占美国总成交量的 5%）。所以成交量**不是全市场成交量**，也**不能**和平均成交量比较，程序不计算相对成交量；价格也不是可成交报价。使用前请核对 [Twelve Data 的覆盖说明](https://support.twelvedata.com/en/articles/9935903-us-stock-market-data)和账户条款。
+
+免费 Basic 账户每分钟 8 次请求。每次运行的请求数 = 有 `quote_symbol` 的股票数 + `[market]` 里的 ETF 数（当前 4 + 3 = 7）。超过 8 时，加载配置就会报错，不会等到运行时才失败。
 
 程序只展示标题、文件类型、发布时间和来源链接；外部标题按不可信文本处理（转义 Markdown），不自动确认正文中的事实，也不会判为利好或利空。
 

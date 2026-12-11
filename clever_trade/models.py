@@ -15,27 +15,51 @@ def require_aware(value: datetime) -> None:
 
 @dataclass(frozen=True)
 class Quote:
+    """Latest quote snapshot. Percentages are computed here from previous_close, not taken from the provider."""
+
     symbol: str
     venue: str
     currency: str
-    session: str
+    session: Literal["open", "closed"]
     source: str
     source_url: str
-    bar_start: datetime
+    last_update: datetime
     fetched_at: datetime
     price: Decimal
+    previous_close: Decimal | None
+    open: Decimal | None
+    day_high: Decimal | None
+    day_low: Decimal | None
+    week52_low: Decimal | None
+    week52_high: Decimal | None
     volume: int | None
     volume_scope: str
-    volume_interval: str
     quality_flags: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        require_aware(self.bar_start)
+        require_aware(self.last_update)
         require_aware(self.fetched_at)
-        if self.price <= 0:
-            raise ValueError("price must be positive")
+        for value in (self.price, self.previous_close, self.open, self.day_high, self.day_low, self.week52_low, self.week52_high):
+            if value is not None and value <= 0:
+                raise ValueError("prices must be positive")
         if self.volume is not None and self.volume < 0:
             raise ValueError("volume cannot be negative")
+
+    @staticmethod
+    def _pct(value: Decimal | None, base: Decimal | None) -> Decimal | None:
+        if value is None or base is None:
+            return None
+        return ((value - base) / base * 100).quantize(Decimal("0.01"))
+
+    @property
+    def change_pct(self) -> Decimal | None:
+        """Latest price versus previous close, in percent."""
+        return self._pct(self.price, self.previous_close)
+
+    @property
+    def gap_pct(self) -> Decimal | None:
+        """Opening gap versus previous close, in percent."""
+        return self._pct(self.open, self.previous_close)
 
 
 @dataclass(frozen=True)
@@ -106,11 +130,22 @@ class SymbolSection:
     release_statuses: tuple[SourceResult, ...]  # empty: no official feed configured
     filings: tuple[NewsItem, ...]
     filing_status: SourceResult | None  # None: company does not file with the SEC
+    benchmark: str | None = None  # symbol of a MarketQuote to compare against
 
     @property
     def sources(self) -> tuple[SourceResult, ...]:
         extra = (self.filing_status,) if self.filing_status else ()
         return (self.quote_status,) + self.release_statuses + extra
+
+
+@dataclass(frozen=True)
+class MarketQuote:
+    """Index or sector reference (an ETF) used for relative strength."""
+
+    symbol: str
+    name: str
+    quote: Quote | None
+    status: SourceResult
 
 
 @dataclass(frozen=True)
@@ -124,6 +159,7 @@ class Report:
     demo: bool = False
     checkpoint: Checkpoint | None = None
     dedup_note: str = ""  # non-empty when earlier-report memory was unavailable
+    market: tuple[MarketQuote, ...] = ()
 
     def __post_init__(self) -> None:
         require_aware(self.generated_at)
@@ -136,4 +172,5 @@ class Report:
 
     @property
     def sources(self) -> tuple[SourceResult, ...]:
-        return tuple(source for section in self.sections for source in section.sources) + self.regulatory_statuses
+        market = tuple(item.status for item in self.market)
+        return market + tuple(source for section in self.sections for source in section.sources) + self.regulatory_statuses
