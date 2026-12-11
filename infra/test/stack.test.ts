@@ -60,7 +60,8 @@ test("bucket is private, versioned and kept when the stack is deleted", () => {
 
 test("SSM access is limited to the stack's own environment path", () => {
   const text = JSON.stringify(synth({ envName: "staging", schedulesEnabled: false }).template.toJSON());
-  assert.ok(text.includes("parameter/clever-trade/staging"));
+  assert.ok(text.includes("parameter/clever-trade/staging\""));
+  assert.ok(text.includes("parameter/clever-trade/staging/*"));
   assert.equal(text.includes("parameter/clever-trade/prod"), false);
 });
 
