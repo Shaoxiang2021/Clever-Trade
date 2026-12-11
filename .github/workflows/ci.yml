@@ -23,18 +23,5 @@ jobs:
           git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q ${DEPTH:+--depth=$DEPTH} origin "${GITHUB_SHA}"
           git checkout -q FETCH_HEAD
           git log -1 --format='Checked out %H'
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: pip install -r requirements.txt
-      - name: Python tests (offline)
-        run: python -m unittest discover -s tests
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: infra/package-lock.json
-      - name: Infrastructure tests
-        working-directory: infra
-        run: npm ci && npm test
+      - name: Python and CDK tests (same containers as scripts/check.sh locally)
+        run: scripts/check.sh test

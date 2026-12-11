@@ -1,6 +1,7 @@
 name: Security
 
 # Gate for deployments (both deploy workflows need this) and a weekly scan for new CVEs.
+# Each job runs scripts/check.sh, the same containers used locally.
 on:
   pull_request:
   workflow_call:
@@ -10,10 +11,6 @@ on:
 
 permissions:
   contents: read
-
-env:
-  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.28.0@sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854
-  TRIVY_IMAGE: aquasec/trivy:0.67.2@sha256:e2b22eac59c02003d8749f5b8d9bd073b62e30fefaef5b7c8371204e0a4b0c08
 
 jobs:
   secrets:
@@ -32,8 +29,7 @@ jobs:
           git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q ${DEPTH:+--depth=$DEPTH} origin "${GITHUB_SHA}"
           git checkout -q FETCH_HEAD
           git log -1 --format='Checked out %H'
-      - name: gitleaks (full history, values redacted)
-        run: docker run --rm -v "$PWD:/repo:ro" "$GITLEAKS_IMAGE" git /repo --redact --no-banner --exit-code 1
+      - run: scripts/check.sh secrets
 
   python:
     name: Python code and dependencies (bandit, pip-audit)
@@ -51,14 +47,7 @@ jobs:
           git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q ${DEPTH:+--depth=$DEPTH} origin "${GITHUB_SHA}"
           git checkout -q FETCH_HEAD
           git log -1 --format='Checked out %H'
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - run: pip install bandit==1.8.6 pip-audit==2.9.0
-      - name: bandit (static analysis)
-        run: bandit -q -r clever_trade
-      - name: pip-audit (known vulnerabilities)
-        run: pip-audit -r requirements.txt
+      - run: scripts/check.sh python
 
   node:
     name: CDK dependencies (npm audit)
@@ -76,12 +65,7 @@ jobs:
           git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q ${DEPTH:+--depth=$DEPTH} origin "${GITHUB_SHA}"
           git checkout -q FETCH_HEAD
           git log -1 --format='Checked out %H'
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-      - name: npm audit
-        working-directory: infra
-        run: npm ci --ignore-scripts && npm audit --audit-level=moderate
+      - run: scripts/check.sh node
 
   image:
     name: Lambda image (Trivy)
@@ -99,10 +83,4 @@ jobs:
           git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q ${DEPTH:+--depth=$DEPTH} origin "${GITHUB_SHA}"
           git checkout -q FETCH_HEAD
           git log -1 --format='Checked out %H'
-      - name: Build image
-        run: docker build -q -t clever-trade-lambda:scan .
-      - name: Trivy (HIGH/CRITICAL with a fix available)
-        run: >
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE"
-          image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
-          clever-trade-lambda:scan
+      - run: scripts/check.sh image
