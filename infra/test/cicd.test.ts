@@ -5,7 +5,7 @@ import { Template } from "aws-cdk-lib/assertions";
 import { CicdStack } from "../lib/cicd-stack";
 
 const template = Template.fromStack(new CicdStack(new App(), "CleverTrade-CICD", {
-  env: { account: "123456789012", region: "eu-central-1" }, repo: "owner/repo",
+  env: { account: "123456789012", region: "eu-central-1" }, repo: "owner@1/repo@2",
 }));
 const roles = template.findResources("AWS::IAM::Role");
 const roleNamed = (name: string) => Object.values(roles).find((role: any) => role.Properties.RoleName === name) as any;
@@ -21,7 +21,7 @@ test("each role trusts only its own branch of the repository", () => {
     const condition = roleNamed(`clever-trade-deploy-${stage}`).Properties.AssumeRolePolicyDocument.Statement[0].Condition;
     assert.deepEqual(condition.StringEquals, {
       "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-      "token.actions.githubusercontent.com:sub": `repo:owner/repo:ref:refs/heads/${branch}`,
+      "token.actions.githubusercontent.com:sub": `repo:owner@1/repo@2:ref:refs/heads/${branch}`,
     });
   }
 });
