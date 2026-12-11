@@ -10,7 +10,7 @@ import json
 import re
 from zoneinfo import ZoneInfo
 
-from clever_trade.models import NewsItem, Quote, Report, SourceResult, SymbolSection
+from clever_trade.models import MarketQuote, NewsItem, Quote, Report, SourceResult, SymbolSection
 from clever_trade.schedule import CHECKPOINT_LABELS
 
 
@@ -117,16 +117,92 @@ def _overview_cell(items: tuple[NewsItem, ...], statuses: tuple[SourceResult, ..
     return f"{len(items)} 条{fresh}{partial}"
 
 
-def _overview(report: Report) -> list[str]:
-    lines = ["| 代码 | 公司 | 行情 | 公司公告 | SEC 文件 |", "| --- | --- | --- | --- | --- |"]
+_OVERVIEW_HEADERS = ("代码", "公司", "价格", "较昨收", "相对基准", "公司公告", "SEC 文件")
+
+
+def _relative(report: Report, section: SymbolSection) -> tuple[Decimal, MarketQuote] | None:
+    """Stock change minus benchmark change, in percentage points, when both are comparable."""
+    benchmark = next((item for item in report.market if item.symbol == section.benchmark), None)
+    if section.quote is None or benchmark is None or benchmark.quote is None:
+        return None
+    if section.quote.session != benchmark.quote.session:
+        return None
+    mine, theirs = section.quote.change_pct, benchmark.quote.change_pct
+    if mine is None or theirs is None:
+        return None
+    return mine - theirs, benchmark
+
+
+def _relative_cell(report: Report, section: SymbolSection) -> str:
+    if section.benchmark is None:
+        return "未设置"
+    found = _relative(report, section)
+    if found is None:
+        return "不可比"
+    difference, benchmark = found
+    word = "强" if difference > 0 else "弱" if difference < 0 else "持平"
+    return f"{word} {abs(difference):.2f}（{benchmark.symbol}）" if difference else f"持平（{benchmark.symbol}）"
+
+
+def _relative_line(report: Report, section: SymbolSection) -> str | None:
+    if section.benchmark is None:
+        return None
+    found = _relative(report, section)
+    if found is None:
+        return f"相对基准 {section.benchmark}：不可比（缺少行情，或两者交易状态不同）。"
+    difference, benchmark = found
+    if difference == 0:
+        verdict = "与基准持平"
+    else:
+        verdict = f"比{benchmark.name}{'强' if difference > 0 else '弱'} {abs(difference):.2f} 个百分点"
+    return (f"相对基准：{verdict}（{section.symbol} {_pct(section.quote.change_pct)}，"
+            f"{benchmark.symbol} {_pct(benchmark.quote.change_pct)}）。")
+
+
+def _with_relative(quote_lines: list[str], relative: str | None) -> list[str]:
+    """Place the relative-strength line right after price and previous-close lines."""
+    if not relative:
+        return quote_lines
+    return quote_lines[:2] + [relative] + quote_lines[2:]
+
+
+def _overview_rows(report: Report) -> list[tuple[str, ...]]:
+    rows = []
     for section in report.sections:
-        quote = f"{_num(section.quote.price)} {section.quote.currency}" if section.quote else "不可用"
+        quote = section.quote
         filing_statuses = (section.filing_status,) if section.filing_status else ()
-        lines.append(
-            f"| {section.symbol} | {_md(section.name)} | {quote} | "
-            f"{_overview_cell(section.releases, section.release_statuses, '未配置')} | "
-            f"{_overview_cell(section.filings, filing_statuses, '不适用')} |"
-        )
+        rows.append((
+            section.symbol, section.name,
+            f"{_num(quote.price)} {quote.currency}" if quote else "不可用",
+            _pct(quote.change_pct) if quote else "不可用",
+            _relative_cell(report, section),
+            _overview_cell(section.releases, section.release_statuses, "未配置"),
+            _overview_cell(section.filings, filing_statuses, "不适用"),
+        ))
+    return rows
+
+
+def _market_lines(report: Report) -> list[str]:
+    lines = []
+    for item in report.market:
+        if item.quote is None:
+            lines.append(f"{item.name}：不可用（{item.status.detail}）")
+        else:
+            state = "交易中" if item.quote.session == "open" else "已收盘，上一交易时段数据"
+            lines.append(f"{item.name}：{_num(item.quote.price)}，较昨收 {_pct(item.quote.change_pct)}（{state}）")
+    return lines
+
+
+_RELATIVE_NOTE = ("“相对基准”= 个股较昨收涨跌幅 − 基准较昨收涨跌幅（百分点）。明显为负说明个股比板块或大盘弱，"
+                  "可能有个股因素，值得对照新闻查看；这只是参考，不构成交易信号。")
+
+
+def _overview(report: Report) -> list[str]:
+    lines = ["| " + " | ".join(_OVERVIEW_HEADERS) + " |", "|" + " --- |" * len(_OVERVIEW_HEADERS)]
+    for row in _overview_rows(report):
+        lines.append("| " + " | ".join(_md(cell) for cell in row) + " |")
+    if report.market:
+        lines += ["", "大盘与板块："] + [f"- {_md(line)}" for line in _market_lines(report)] + ["", _RELATIVE_NOTE]
     if report.regulatory_statuses:
         lines += ["", _regulatory_summary(report)]
     return lines
@@ -138,9 +214,9 @@ def _regulatory_summary(report: Report) -> str:
     return f"监管文件：{_overview_cell(report.regulatory, report.regulatory_statuses, '未配置')}，其中新的可能相关 {relevant} 条。"
 
 
-def _section(section: SymbolSection) -> list[str]:
+def _section(section: SymbolSection, relative: str | None = None) -> list[str]:
     lines = ["", f"## {section.symbol} · {_md(section.name)}（主市场 {section.primary_market}）", "", "### 行情与成交量"]
-    lines += _quote_lines(section.quote, section.quote_status)
+    lines += _with_relative(_quote_lines(section.quote, section.quote_status), relative)
     lines += ["", "### 公司官方新闻"]
     if not section.release_statuses:
         lines.append("未配置可用的官方新闻 RSS；重大事件以 SEC 8-K 等法定披露为准。")
@@ -212,10 +288,10 @@ def render_markdown(report: Report) -> str:
             f"交易日历：{checkpoint.market} {checkpoint.session_date.isoformat()}；开盘 {_when(checkpoint.session_open)}；收盘 {_when(checkpoint.session_close)}；参考 {checkpoint.calendar_source}",
         ]
         if checkpoint.code == "us_before_open":
-            lines.append("美股开盘前：免费分钟行情可能没有盘前数据；缺失不代表没有交易。")
+            lines.append("美股开盘前：免费行情不含盘前数据，下面显示的是上一交易日收盘，不代表盘前没有交易。")
     lines += ["", "## 概览"] + _overview(report)
     for section in report.sections:
-        lines += _section(section)
+        lines += _section(section, _relative_line(report, section))
     lines += _regulatory(report)
     lines += [
         "", "## 判断边界",
@@ -291,10 +367,10 @@ def _html_paragraphs(lines: list[str], css: str = "") -> list[str]:
     return [f"<p{attr}>{_h(line)}</p>" for line in lines]
 
 
-def _html_section(section: SymbolSection) -> list[str]:
+def _html_section(section: SymbolSection, relative: str | None = None) -> list[str]:
     out = [f"<h2>{_h(section.symbol)} · {_h(section.name)} <span class=\"muted\">（主市场 {_h(section.primary_market)}）</span></h2>"]
     out.append("<h3>行情与成交量</h3>")
-    quote_lines = _quote_lines(section.quote, section.quote_status)
+    quote_lines = _with_relative(_quote_lines(section.quote, section.quote_status), relative)
     out += _html_paragraphs([line for line in quote_lines if not line.startswith("行情来源：")])
     if section.quote is not None:
         out.append(f"<p>{_link(section.quote.source_url, '行情来源')}</p>")
@@ -369,21 +445,19 @@ def render_html(report: Report) -> str:
         early_close = "；当日提前收盘" if checkpoint.early_close else ""
         header.append(f"采集时间点：{CHECKPOINT_LABELS[checkpoint.code]}；计划 {_when(checkpoint.scheduled_at)}；实际启动 {_when(report.generated_at)}{early_close}")
         if checkpoint.code == "us_before_open":
-            header.append("美股开盘前：免费分钟行情可能没有盘前数据；缺失不代表没有交易。")
+            header.append("美股开盘前：免费行情不含盘前数据，下面显示的是上一交易日收盘，不代表盘前没有交易。")
     out += _html_paragraphs(header, "muted")
-    out += ["<h2>概览</h2>", "<table><tr><th>代码</th><th>公司</th><th>行情</th><th>公司公告</th><th>SEC 文件</th></tr>"]
-    for section in report.sections:
-        quote = f"{_num(section.quote.price)} {section.quote.currency}" if section.quote else "不可用"
-        filing_statuses = (section.filing_status,) if section.filing_status else ()
-        cells = (section.symbol, section.name, quote,
-                 _overview_cell(section.releases, section.release_statuses, "未配置"),
-                 _overview_cell(section.filings, filing_statuses, "不适用"))
-        out.append("<tr>" + "".join(f"<td>{_h(cell)}</td>" for cell in cells) + "</tr>")
+    out += ["<h2>概览</h2>", "<table><tr>" + "".join(f"<th>{_h(head)}</th>" for head in _OVERVIEW_HEADERS) + "</tr>"]
+    for row in _overview_rows(report):
+        out.append("<tr>" + "".join(f"<td>{_h(cell)}</td>" for cell in row) + "</tr>")
     out.append("</table>")
+    if report.market:
+        out.append("<p><b>大盘与板块</b></p><ul>" + "".join(f"<li>{_h(line)}</li>" for line in _market_lines(report)) + "</ul>")
+        out += _html_paragraphs([_RELATIVE_NOTE], "muted")
     if report.regulatory_statuses:
         out += _html_paragraphs([_regulatory_summary(report)])
     for section in report.sections:
-        out += _html_section(section)
+        out += _html_section(section, _relative_line(report, section))
     out += _html_regulatory(report)
     out += ["<h2>判断边界</h2>"] + _html_paragraphs([
         "本版未接入欧洲市场联动、指数/同行比较及文件正文分析，不能判断这些因素对股价的影响。",

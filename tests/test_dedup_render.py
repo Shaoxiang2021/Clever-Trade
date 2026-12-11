@@ -30,7 +30,7 @@ class DedupRenderTests(unittest.TestCase):
         self.assertIn("本轮成功检查SEC EDGAR；没有新条目，此前已报告 1 条见下。", markdown)
         self.assertIn("此前已报告 1 条（已在之前的邮件中发送过）：", markdown)
         self.assertIn("首次报告 2026-12-09 11:02:00 CET", markdown)
-        self.assertIn("| DEMO | Fictional Demo Corp | 100.00 USD | 1 条 | 1 条（新 0） |", markdown)
+        self.assertIn("| DEMO | Fictional Demo Corp | 100.00 USD | -1.96% | 弱 2.46（DEMOIDX） | 1 条 | 1 条（新 0） |", markdown)
         self.assertIn("- 演示公告（虚构）", markdown)
         html = render_html(annotated)
         self.assertIn('<ul class="muted">', html)

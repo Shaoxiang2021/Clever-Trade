@@ -28,7 +28,7 @@ class ReportingTests(unittest.TestCase):
         self.assertIn("SEC EDGAR未成功检查", markdown)
         self.assertIn("监管来源未成功检查", markdown)
         self.assertNotIn("未发现新条目", markdown)
-        self.assertIn("| DEMO | Fictional Demo Corp | 100.00 USD | 检查失败 | 检查失败 |", markdown)
+        self.assertIn("| DEMO | Fictional Demo Corp | 100.00 USD | -1.96% | 弱 2.46（DEMOIDX） | 检查失败 | 检查失败 |", markdown)
 
     def test_partial_failure_and_success_are_distinguished(self):
         report = fixture_report()
