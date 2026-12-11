@@ -10,11 +10,11 @@ import json
 import os
 import tempfile
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from clever_trade.models import require_aware
+from clever_trade.models import NewsItem, Report, require_aware
 
 
 DEFAULT_STATE_PATH = Path(__file__).resolve().parent.parent / "data" / "state" / "seen.json"
@@ -84,3 +84,28 @@ def record_seen(
         Path(temporary).unlink(missing_ok=True)
         raise
     return added
+
+
+def _mark(items: tuple[NewsItem, ...], state: SeenState) -> tuple[NewsItem, ...]:
+    marked = []
+    for item in items:
+        entry = state.entries.get(item.url)
+        marked.append(replace(item, previously_reported_at=entry.first_reported_at, previously_reported_run=entry.run_name) if entry else item)
+    return tuple(marked)
+
+
+def annotate_report(report: Report, state: SeenState) -> Report:
+    """Flag items already sent in an earlier email; nothing is removed."""
+    sections = tuple(
+        replace(section, releases=_mark(section.releases, state), filings=_mark(section.filings, state))
+        for section in report.sections
+    )
+    return replace(
+        report, sections=sections, regulatory=_mark(report.regulatory, state),
+        dedup_note="" if state.available else state.problem,
+    )
+
+
+def report_urls(report: Report) -> tuple[str, ...]:
+    items = [item for section in report.sections for item in section.releases + section.filings]
+    return tuple(item.url for item in items + list(report.regulatory))

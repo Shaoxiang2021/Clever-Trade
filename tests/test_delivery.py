@@ -31,7 +31,7 @@ def message_for(report, run_name="brief-test-run"):
 class SubjectTests(unittest.TestCase):
     def test_subject_summarises_counts_and_marks_demo(self):
         subject = subject_for(fixture_report())
-        self.assertEqual(subject, "[Clever-Trade]（演示） 手动运行 2026-12-09 · 公告 1 · SEC 1 · 监管可能相关 1")
+        self.assertEqual(subject, "[Clever-Trade]（演示） 手动运行 2026-12-09 · 新公告 1 · 新 SEC 1 · 新监管可能相关 1")
 
     def test_subject_uses_checkpoint_label_and_flags_failures(self):
         report = fixture_report()

@@ -43,11 +43,13 @@ def subject_for(report: Report) -> str:
     """Built only from counts and fixed labels; no external text reaches the header."""
     label = _SHORT_LABELS[report.checkpoint.code] if report.checkpoint else "手动运行"
     day = report.generated_at.astimezone(BERLIN).date().isoformat()
-    filings = sum(len(section.filings) for section in report.sections)
-    releases = sum(len(section.releases) for section in report.sections)
-    relevant = sum("possibly relevant" in item.tags for item in report.regulatory)
+    def fresh(items):
+        return [item for item in items if item.previously_reported_at is None]
+    filings = sum(len(fresh(section.filings)) for section in report.sections)
+    releases = sum(len(fresh(section.releases)) for section in report.sections)
+    relevant = sum("possibly relevant" in item.tags for item in fresh(report.regulatory))
     parts = [f"{SUBJECT_PREFIX}{'（演示）' if report.demo else ''} {label} {day}",
-             f"公告 {releases}", f"SEC {filings}", f"监管可能相关 {relevant}"]
+             f"新公告 {releases}", f"新 SEC {filings}", f"新监管可能相关 {relevant}"]
     if any(source.status == "error" for source in report.sources):
         parts.append("⚠ 部分来源失败")
     return " · ".join(parts)

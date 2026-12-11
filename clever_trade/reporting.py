@@ -27,10 +27,21 @@ def _md(text: str) -> str:
     return _MARKDOWN_SPECIAL.sub(r"\\\1", " ".join(text.split()))
 
 
+def _split(items: tuple[NewsItem, ...]) -> tuple[tuple[NewsItem, ...], tuple[NewsItem, ...]]:
+    """(new, previously reported) in their original order."""
+    return (tuple(item for item in items if item.previously_reported_at is None),
+            tuple(item for item in items if item.previously_reported_at is not None))
+
+
 def _status_note(items: tuple[NewsItem, ...], statuses: tuple[SourceResult, ...], what: str) -> list[str]:
     failed = [status.source for status in statuses if status.status != "ok"]
+    new, old = _split(items)
     if not failed:
-        return [] if items else [f"本轮成功检查{what}；窗口内未发现新条目。"]
+        if not items:
+            return [f"本轮成功检查{what}；窗口内未发现新条目。"]
+        if not new:
+            return [f"本轮成功检查{what}；没有新条目，此前已报告 {len(old)} 条见下。"]
+        return []
     names = "、".join(failed)
     if items:
         return [f"注意：{names} 检查失败或不完整，以上列表可能不全。"]
@@ -43,6 +54,15 @@ def _item_lines(item: NewsItem) -> list[str]:
     flags = [tag for tag in item.tags if tag.startswith("feed updated time")]
     suffix = "；时间为 feed 更新时间，首次发布可能更早" if flags else ""
     return [f"- {_md(item.title)}（{_when(item.published_at)}，{item.publisher}{suffix}）", f"  来源：{item.url}"]
+
+
+def _old_lines(old: tuple[NewsItem, ...]) -> list[str]:
+    if not old:
+        return []
+    lines = [f"此前已报告 {len(old)} 条（已在之前的邮件中发送过）："]
+    for item in old:
+        lines += [f"- {_md(item.title)}（首次报告 {_when(item.previously_reported_at)}）", f"  来源：{item.url}"]
+    return lines
 
 
 def _quote_lines(quote: Quote | None, status: SourceResult) -> list[str]:
@@ -64,7 +84,9 @@ def _overview_cell(items: tuple[NewsItem, ...], statuses: tuple[SourceResult, ..
     if all(status.status != "ok" for status in statuses):
         return "检查失败"
     partial = "（部分失败）" if any(status.status != "ok" for status in statuses) else ""
-    return f"{len(items)} 条{partial}"
+    new, old = _split(items)
+    fresh = f"（新 {len(new)}）" if old else ""
+    return f"{len(items)} 条{fresh}{partial}"
 
 
 def _overview(report: Report) -> list[str]:
@@ -77,10 +99,15 @@ def _overview(report: Report) -> list[str]:
             f"{_overview_cell(section.releases, section.release_statuses, '未配置')} | "
             f"{_overview_cell(section.filings, filing_statuses, '不适用')} |"
         )
-    relevant = sum("possibly relevant" in item.tags for item in report.regulatory)
     if report.regulatory_statuses:
-        lines += ["", f"监管文件：{_overview_cell(report.regulatory, report.regulatory_statuses, '未配置')}，其中可能相关 {relevant} 条。"]
+        lines += ["", _regulatory_summary(report)]
     return lines
+
+
+def _regulatory_summary(report: Report) -> str:
+    new, _ = _split(report.regulatory)
+    relevant = sum("possibly relevant" in item.tags for item in new)
+    return f"监管文件：{_overview_cell(report.regulatory, report.regulatory_statuses, '未配置')}，其中新的可能相关 {relevant} 条。"
 
 
 def _section(section: SymbolSection) -> list[str]:
@@ -90,20 +117,24 @@ def _section(section: SymbolSection) -> list[str]:
     if not section.release_statuses:
         lines.append("未配置可用的官方新闻 RSS；重大事件以 SEC 8-K 等法定披露为准。")
     else:
-        for item in section.releases:
+        new, old = _split(section.releases)
+        for item in new:
             lines += _item_lines(item)
-        if section.releases:
+        if new:
             lines.append("以上仅是发布方标题与发布时间；未核验全文，不自动判定利好/利空。")
         lines += _status_note(section.releases, section.release_statuses, "官方新闻源")
+        lines += _old_lines(old)
     lines += ["", "### SEC 文件"]
     if section.filing_status is None:
         lines.append("该公司不在 SEC 申报；本版尚未接入其所在市场的法定披露来源。")
     else:
-        for item in section.filings:
+        new, old = _split(section.filings)
+        for item in new:
             lines += _item_lines(item)
-        if section.filings:
+        if new:
             lines.append("以上来自 SEC 文件元数据（表单类型和事项编号的固定翻译），未阅读正文；具体内容以原文为准。")
         lines += _status_note(section.filings, (section.filing_status,), "SEC EDGAR")
+        lines += _old_lines(old)
     return lines
 
 
@@ -111,7 +142,8 @@ def _regulatory(report: Report) -> list[str]:
     if not report.regulatory_statuses:
         return []
     lines = ["", "## 监管动态"]
-    ordered = sorted(report.regulatory, key=lambda item: "possibly relevant" not in item.tags)
+    new, old = _split(report.regulatory)
+    ordered = sorted(new, key=lambda item: "possibly relevant" not in item.tags)
     for item in ordered:
         if "possibly relevant" in item.tags:
             matched = [tag.split(":", 1)[1] for tag in item.tags if tag.startswith("keyword:")]
@@ -124,9 +156,10 @@ def _regulatory(report: Report) -> list[str]:
         else:
             lines.append(f"- {_md(item.title)}（发布日期 {item.published_at.date().isoformat()}）")
         lines.append(f"  来源：{item.url}")
-    if report.regulatory:
+    if new:
         lines.append("“可能相关”只是关键词匹配，不代表已确认影响；正式规则的生效日期和适用范围以原文为准。")
     lines += _status_note(report.regulatory, report.regulatory_statuses, "监管来源")
+    lines += _old_lines(old)
     return lines
 
 
@@ -139,6 +172,8 @@ def render_markdown(report: Report) -> str:
         "", f"运行开始时间（采集前取时）：{_when(report.generated_at)}",
         f"新闻窗口：{_when(report.lookback_start)} 至 {_when(report.generated_at)}（{report.lookback_basis}）",
     ]
+    if report.dedup_note:
+        lines.append(f"⚠ {report.dedup_note}。")
     if report.checkpoint is None:
         lines.append("采集时间点：手动运行；未标记为三个预设时间点之一。")
     else:
@@ -212,6 +247,16 @@ def _html_items(items: tuple[NewsItem, ...]) -> list[str]:
     return out
 
 
+def _html_old(old: tuple[NewsItem, ...]) -> list[str]:
+    if not old:
+        return []
+    out = [f'<p class="muted">此前已报告 {len(old)} 条（已在之前的邮件中发送过）：</p>', '<ul class="muted">']
+    for item in old:
+        out.append(f"<li>{_h(item.title)}（首次报告 {_h(_when(item.previously_reported_at))}） {_link(item.url)}</li>")
+    out.append("</ul>")
+    return out
+
+
 def _html_paragraphs(lines: list[str], css: str = "") -> list[str]:
     attr = f' class="{css}"' if css else ""
     return [f"<p{attr}>{_h(line)}</p>" for line in lines]
@@ -228,18 +273,22 @@ def _html_section(section: SymbolSection) -> list[str]:
     if not section.release_statuses:
         out += _html_paragraphs(["未配置可用的官方新闻 RSS；重大事件以 SEC 8-K 等法定披露为准。"], "muted")
     else:
-        out += _html_items(section.releases)
-        if section.releases:
+        new, old = _split(section.releases)
+        out += _html_items(new)
+        if new:
             out += _html_paragraphs(["以上仅是发布方标题与发布时间；未核验全文，不自动判定利好/利空。"], "muted")
         out += _html_paragraphs(_status_note(section.releases, section.release_statuses, "官方新闻源"), "warn")
+        out += _html_old(old)
     out.append("<h3>SEC 文件</h3>")
     if section.filing_status is None:
         out += _html_paragraphs(["该公司不在 SEC 申报；本版尚未接入其所在市场的法定披露来源。"], "muted")
     else:
-        out += _html_items(section.filings)
-        if section.filings:
+        new, old = _split(section.filings)
+        out += _html_items(new)
+        if new:
             out += _html_paragraphs(["以上来自 SEC 文件元数据（表单类型和事项编号的固定翻译），未阅读正文；具体内容以原文为准。"], "muted")
         out += _html_paragraphs(_status_note(section.filings, (section.filing_status,), "SEC EDGAR"), "warn")
+        out += _html_old(old)
     return out
 
 
@@ -247,7 +296,8 @@ def _html_regulatory(report: Report) -> list[str]:
     if not report.regulatory_statuses:
         return []
     out = ["<h2>监管动态</h2>"]
-    ordered = sorted(report.regulatory, key=lambda item: "possibly relevant" not in item.tags)
+    new, old = _split(report.regulatory)
+    ordered = sorted(new, key=lambda item: "possibly relevant" not in item.tags)
     if ordered:
         out.append("<ul>")
         for item in ordered:
@@ -266,6 +316,7 @@ def _html_regulatory(report: Report) -> list[str]:
         out.append("</ul>")
         out += _html_paragraphs(["“可能相关”只是关键词匹配，不代表已确认影响；正式规则的生效日期和适用范围以原文为准。"], "muted")
     out += _html_paragraphs(_status_note(report.regulatory, report.regulatory_statuses, "监管来源"), "warn")
+    out += _html_old(old)
     return out
 
 
@@ -280,6 +331,8 @@ def render_html(report: Report) -> str:
         f"运行开始时间（采集前取时）：{_when(report.generated_at)}",
         f"新闻窗口：{_when(report.lookback_start)} 至 {_when(report.generated_at)}（{report.lookback_basis}）",
     ]
+    if report.dedup_note:
+        out.append(f'<p class="warn">⚠ {_h(report.dedup_note)}。</p>')
     if report.checkpoint is None:
         header.append("采集时间点：手动运行；未标记为三个预设时间点之一。")
     else:
@@ -299,8 +352,7 @@ def render_html(report: Report) -> str:
         out.append("<tr>" + "".join(f"<td>{_h(cell)}</td>" for cell in cells) + "</tr>")
     out.append("</table>")
     if report.regulatory_statuses:
-        relevant = sum("possibly relevant" in item.tags for item in report.regulatory)
-        out += _html_paragraphs([f"监管文件：{_overview_cell(report.regulatory, report.regulatory_statuses, '未配置')}，其中可能相关 {relevant} 条。"])
+        out += _html_paragraphs([_regulatory_summary(report)])
     for section in report.sections:
         out += _html_section(section)
     out += _html_regulatory(report)
