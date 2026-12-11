@@ -32,7 +32,7 @@ EventBridge Scheduler
    - `brief`：事件 `{"checkpoint": "us_after_open"}`；可选 `"dry_run": true`（只生成 .eml 预览，不发信）。生成的文件上传到 `reports/`。
    - `alert`：检查最近 24 小时的 8-K、8-K/A、Form 4；已报告过的（包括简报里的）跳过。新文件合并成一封短邮件，发送成功后写入去重记录。
    - 运行结果为“全部来源失败”或“发信失败”时，Lambda 以错误结束，触发告警。
-4. **CDK**（`infra/`，Python）：`CleverTrade-dev` 和 `CleverTrade-prod` 两个独立的 stack，资源名和标签都带环境名。dev 的定时任务默认**关闭**，只手动触发测试。
+4. **CDK**（`infra/`，TypeScript；本机有 Node 但没有 pip，CDK 原生就是 TypeScript。Lambda 代码仍是 Python）：`CleverTrade-dev` 和 `CleverTrade-prod` 两个独立的 stack，资源名和标签都带环境名。dev 的定时任务默认**关闭**，只手动触发测试。
 
 ## 费用估算（eu-central-1）
 | 资源 | 用量/月 | 费用 |
@@ -53,4 +53,7 @@ prod stack 创建一个 AWS Budgets 月预算（USD 2），超过 80% 发邮件�
 - 密钥由用户在 AWS 控制台或 CLI 录入 SSM，不进仓库、不经过聊天。
 - 告警邮箱在部署时用 `-c alarm_email=...` 传入，不写入仓库。
 - 部署顺序：合并到 `dev` → 用户批准后部署 dev，手动触发 `dry_run` 和一次真实发送 → 合并到 `main` → 用户批准后部署 prod。
+- 第一次运行：新的 S3 去重记录是空的，首次提醒会把最近 24 小时的文件发一次；可先把本地 `data/state/seen.json` 复制到 S3 避免。
+- Form 4 较频繁（NVDA 一晚可能 5 份），每次检查只合并成一封邮件；如果嫌多，可以把 `alerts.ALERT_FORMS` 改成只保留 8-K。
+- 操作步骤见 [docs/deployment.md](../deployment.md)。
 - 回滚：`cdk deploy` 上一版本；或者在控制台关闭 Scheduler（立即停止发信）。S3 桶保留（RETAIN），删除 stack 不会丢去重记录。
