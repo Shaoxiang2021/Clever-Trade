@@ -1,0 +1,90 @@
+import json
+import unittest
+from dataclasses import replace
+from datetime import date, timedelta
+from email import message_from_bytes, policy
+
+from clever_trade.__main__ import fixture_report
+from clever_trade.delivery import build_message, subject_for, valid_address
+from clever_trade.models import SourceResult
+from clever_trade.reporting import render_evidence_json, render_html, render_markdown
+from clever_trade.schedule import plan_checkpoints
+
+
+FROM = "sender@example.test"
+TO = "reader@example.test"
+
+
+def message_for(report, run_name="brief-test-run"):
+    return build_message(report, run_name, render_markdown(report), render_html(report),
+                         render_evidence_json(report), FROM, TO)
+
+
+class SubjectTests(unittest.TestCase):
+    def test_subject_summarises_counts_and_marks_demo(self):
+        subject = subject_for(fixture_report())
+        self.assertEqual(subject, "[Clever-Trade]（演示） 手动运行 2026-12-09 · 公告 1 · SEC 1 · 监管可能相关 1")
+
+    def test_subject_uses_checkpoint_label_and_flags_failures(self):
+        report = fixture_report()
+        checkpoint = plan_checkpoints(date(2026, 12, 9))[1]
+        error = SourceResult("Fictional feed", "error", "HTTP 500", report.generated_at)
+        report = replace(report, demo=False, checkpoint=checkpoint, regulatory_statuses=(error,))
+        subject = subject_for(report)
+        self.assertTrue(subject.startswith("[Clever-Trade] 美股开盘前 2026-12-09"))
+        self.assertTrue(subject.endswith("⚠ 部分来源失败"))
+
+    def test_external_titles_never_reach_subject(self):
+        report = fixture_report()
+        evil = replace(report.sections[0].releases[0], title="Bcc: victim@example.test\r\nX: y")
+        report = replace(report, sections=(replace(report.sections[0], releases=(evil,)),) + report.sections[1:])
+        self.assertNotIn("victim", subject_for(report))
+
+
+class HtmlTests(unittest.TestCase):
+    def test_html_escapes_titles_and_link_attributes(self):
+        report = fixture_report()
+        evil = replace(report.sections[0].releases[0], title='<script>alert(1)</script>', url="https://ok.example/a?b=1&c=\"x\"")
+        report = replace(report, sections=(replace(report.sections[0], releases=(evil,)),) + report.sections[1:])
+        page = render_html(report)
+        self.assertNotIn("<script>", page)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", page)
+        self.assertIn('href="https://ok.example/a?b=1&amp;c=&quot;x&quot;"', page)
+
+    def test_html_keeps_the_same_honesty_rules_as_markdown(self):
+        report = fixture_report()
+        error = SourceResult("Fictional feed", "error", "network error", report.generated_at)
+        section = replace(report.sections[0], releases=(), release_statuses=(error,))
+        page = render_html(replace(report, sections=(section,)))
+        self.assertIn("官方新闻源未成功检查（Fictional feed），无法判断是否有新增信息", page)
+        self.assertIn("⚠️ 演示数据", page)
+        self.assertIn("该公司不在 SEC 申报", render_html(fixture_report()))
+        self.assertIn("⚑ 可能相关（关键词：semiconductor）", page)
+
+
+class MessageTests(unittest.TestCase):
+    def test_message_has_text_html_and_json_attachment(self):
+        report = fixture_report()
+        raw = message_for(report).as_bytes()
+        parsed = message_from_bytes(raw, policy=policy.default)
+        self.assertEqual(parsed["To"], TO)
+        self.assertEqual(parsed["X-Clever-Trade-Run"], "brief-test-run")
+        self.assertEqual(parsed.get_content_type(), "multipart/mixed")
+        self.assertIn("关注清单信息简报", parsed.get_body(("plain",)).get_content())
+        self.assertIn("<h1>关注清单信息简报", parsed.get_body(("html",)).get_content())
+        attachments = list(parsed.iter_attachments())
+        self.assertEqual([part.get_filename() for part in attachments], ["brief-test-run.json"])
+        self.assertEqual(json.loads(attachments[0].get_content())["demo"], True)
+
+    def test_rejects_bad_addresses_and_run_names(self):
+        report = fixture_report()
+        with self.assertRaises(ValueError):
+            build_message(report, "run", "t", "<p>h</p>", "{}", FROM, "reader@example.test\r\nBcc: x@y.test")
+        with self.assertRaises(ValueError):
+            build_message(report, "../run", "t", "<p>h</p>", "{}", FROM, TO)
+        self.assertFalse(valid_address("no-at-sign"))
+        self.assertTrue(valid_address("first.last+tag@example.test"))
+
+
+if __name__ == "__main__":
+    unittest.main()

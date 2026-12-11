@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from datetime import date, datetime
 from decimal import Decimal
+import html
 import json
 import re
 from zoneinfo import ZoneInfo
@@ -175,3 +176,142 @@ def render_evidence_json(report: Report) -> str:
             return str(value)
         raise TypeError(f"cannot serialize {type(value).__name__}")
     return json.dumps(asdict(report), default=encode, ensure_ascii=False, indent=2) + "\n"
+
+
+_STYLE = (
+    "body{font-family:-apple-system,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;"
+    "font-size:14px;line-height:1.5;color:#1f2328;max-width:760px}"
+    "table{border-collapse:collapse}td,th{border:1px solid #d0d7de;padding:4px 8px;text-align:left}"
+    "h1{font-size:20px}h2{font-size:17px;border-bottom:1px solid #d0d7de;margin-top:24px}h3{font-size:15px}"
+    ".muted{color:#656d76}.warn{color:#9a6700}.flag{color:#cf222e;font-weight:600}"
+)
+
+
+def _h(text: str) -> str:
+    return html.escape(text, quote=True)
+
+
+def _link(url: str, label: str = "来源") -> str:
+    if not url.startswith("https://"):
+        return _h(url)
+    return f'<a href="{_h(url)}">{_h(label)}</a>'
+
+
+def _html_items(items: tuple[NewsItem, ...]) -> list[str]:
+    if not items:
+        return []
+    out = ["<ul>"]
+    for item in items:
+        updated = any(tag.startswith("feed updated time") for tag in item.tags)
+        note = "；时间为 feed 更新时间，首次发布可能更早" if updated else ""
+        out.append(
+            f"<li>{_h(item.title)} <span class=\"muted\">（{_h(_when(item.published_at))}，"
+            f"{_h(item.publisher)}{note}）</span> {_link(item.url)}</li>"
+        )
+    out.append("</ul>")
+    return out
+
+
+def _html_paragraphs(lines: list[str], css: str = "") -> list[str]:
+    attr = f' class="{css}"' if css else ""
+    return [f"<p{attr}>{_h(line)}</p>" for line in lines]
+
+
+def _html_section(section: SymbolSection) -> list[str]:
+    out = [f"<h2>{_h(section.symbol)} · {_h(section.name)} <span class=\"muted\">（主市场 {_h(section.primary_market)}）</span></h2>"]
+    out.append("<h3>行情与成交量</h3>")
+    quote_lines = _quote_lines(section.quote, section.quote_status)
+    out += _html_paragraphs([line for line in quote_lines if not line.startswith("行情来源：")])
+    if section.quote is not None:
+        out.append(f"<p>{_link(section.quote.source_url, '行情来源')}</p>")
+    out.append("<h3>公司官方新闻</h3>")
+    if not section.release_statuses:
+        out += _html_paragraphs(["未配置可用的官方新闻 RSS；重大事件以 SEC 8-K 等法定披露为准。"], "muted")
+    else:
+        out += _html_items(section.releases)
+        if section.releases:
+            out += _html_paragraphs(["以上仅是发布方标题与发布时间；未核验全文，不自动判定利好/利空。"], "muted")
+        out += _html_paragraphs(_status_note(section.releases, section.release_statuses, "官方新闻源"), "warn")
+    out.append("<h3>SEC 文件</h3>")
+    if section.filing_status is None:
+        out += _html_paragraphs(["该公司不在 SEC 申报；本版尚未接入其所在市场的法定披露来源。"], "muted")
+    else:
+        out += _html_items(section.filings)
+        if section.filings:
+            out += _html_paragraphs(["以上来自 SEC 文件元数据（表单类型和事项编号的固定翻译），未阅读正文；具体内容以原文为准。"], "muted")
+        out += _html_paragraphs(_status_note(section.filings, (section.filing_status,), "SEC EDGAR"), "warn")
+    return out
+
+
+def _html_regulatory(report: Report) -> list[str]:
+    if not report.regulatory_statuses:
+        return []
+    out = ["<h2>监管动态</h2>"]
+    ordered = sorted(report.regulatory, key=lambda item: "possibly relevant" not in item.tags)
+    if ordered:
+        out.append("<ul>")
+        for item in ordered:
+            day = item.published_at.date().isoformat()
+            if "possibly relevant" in item.tags:
+                matched = [tag.split(":", 1)[1] for tag in item.tags if tag.startswith("keyword:")]
+                mentions = [tag.split(":", 1)[1] for tag in item.tags if tag.startswith("mentions:")]
+                reason = "；".join(part for part in (
+                    f"关键词：{', '.join(matched)}" if matched else "",
+                    f"提及：{', '.join(mentions)}" if mentions else "",
+                ) if part)
+                out.append(f"<li><span class=\"flag\">⚑ 可能相关（{_h(reason)}）</span> {_h(item.title)} "
+                           f"<span class=\"muted\">（发布日期 {day}）</span> {_link(item.url)}</li>")
+            else:
+                out.append(f"<li>{_h(item.title)} <span class=\"muted\">（发布日期 {day}）</span> {_link(item.url)}</li>")
+        out.append("</ul>")
+        out += _html_paragraphs(["“可能相关”只是关键词匹配，不代表已确认影响；正式规则的生效日期和适用范围以原文为准。"], "muted")
+    out += _html_paragraphs(_status_note(report.regulatory, report.regulatory_statuses, "监管来源"), "warn")
+    return out
+
+
+def render_html(report: Report) -> str:
+    """Self-contained HTML for email; every external string is escaped, links are https only."""
+    symbols = "、".join(section.symbol for section in report.sections)
+    out = ["<!DOCTYPE html>", '<html lang="zh-CN"><head><meta charset="utf-8">',
+           f"<style>{_STYLE}</style></head><body>", f"<h1>关注清单信息简报（{_h(symbols)}）</h1>"]
+    if report.demo:
+        out.append('<p class="flag">⚠️ 演示数据：以下价格和新闻均为虚构测试样本，绝不可用于交易。</p>')
+    header = [
+        f"运行开始时间（采集前取时）：{_when(report.generated_at)}",
+        f"新闻窗口：{_when(report.lookback_start)} 至 {_when(report.generated_at)}（{report.lookback_basis}）",
+    ]
+    if report.checkpoint is None:
+        header.append("采集时间点：手动运行；未标记为三个预设时间点之一。")
+    else:
+        checkpoint = report.checkpoint
+        early_close = "；当日提前收盘" if checkpoint.early_close else ""
+        header.append(f"采集时间点：{CHECKPOINT_LABELS[checkpoint.code]}；计划 {_when(checkpoint.scheduled_at)}；实际启动 {_when(report.generated_at)}{early_close}")
+        if checkpoint.code == "us_before_open":
+            header.append("美股开盘前：免费分钟行情可能没有盘前数据；缺失不代表没有交易。")
+    out += _html_paragraphs(header, "muted")
+    out += ["<h2>概览</h2>", "<table><tr><th>代码</th><th>公司</th><th>行情</th><th>公司公告</th><th>SEC 文件</th></tr>"]
+    for section in report.sections:
+        quote = f"{section.quote.price} {section.quote.currency}" if section.quote else "不可用"
+        filing_statuses = (section.filing_status,) if section.filing_status else ()
+        cells = (section.symbol, section.name, quote,
+                 _overview_cell(section.releases, section.release_statuses, "未配置"),
+                 _overview_cell(section.filings, filing_statuses, "不适用"))
+        out.append("<tr>" + "".join(f"<td>{_h(cell)}</td>" for cell in cells) + "</tr>")
+    out.append("</table>")
+    if report.regulatory_statuses:
+        relevant = sum("possibly relevant" in item.tags for item in report.regulatory)
+        out += _html_paragraphs([f"监管文件：{_overview_cell(report.regulatory, report.regulatory_statuses, '未配置')}，其中可能相关 {relevant} 条。"])
+    for section in report.sections:
+        out += _html_section(section)
+    out += _html_regulatory(report)
+    out += ["<h2>判断边界</h2>"] + _html_paragraphs([
+        "本版未接入欧洲市场联动、指数/同行比较及文件正文分析，不能判断这些因素对股价的影响。",
+        "未提供利好/利空评分或当日涨跌预测；标题、文件类型和局部成交量不足以构成交易信号。",
+    ])
+    out.append("<h2>数据源状态</h2><ul>")
+    for source in report.sources:
+        out.append(f"<li>{_h(source.source)}：{_h(source.status)}；{_h(source.detail)}；检查时间 {_h(_when(source.checked_at))}</li>")
+    out.append("</ul>")
+    out += _html_paragraphs(["仅供个人研究；由用户自行核查并决定交易，不构成投资建议。附件为机器可读的 JSON 证据包。"], "muted")
+    out.append("</body></html>")
+    return "\n".join(out) + "\n"
