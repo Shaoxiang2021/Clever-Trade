@@ -1,0 +1,21 @@
+# Weekly update PRs for dependencies and pinned actions (Dependabot is free for private repositories).
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule: { interval: weekly }
+    target-branch: dev
+  - package-ecosystem: npm
+    directory: /infra
+    schedule: { interval: weekly }
+    target-branch: dev
+    groups:
+      cdk: { patterns: ["aws-cdk*", "constructs", "cdk-nag"] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    target-branch: dev
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+    target-branch: dev

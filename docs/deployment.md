@@ -18,9 +18,10 @@ staging 发出的邮件标题带 `[STAGING]`。
 ## GitHub Actions
 | Workflow | 触发 | 做什么 |
 | --- | --- | --- |
-| `CI` | 每个 PR | Python 测试、CDK 测试（不连接 AWS） |
-| `Deploy staging` | push 到 `dev`（也就是 PR 合并后） | 测试 → 部署 staging → `scripts/smoke-test.sh staging` |
-| `Deploy prod` | push 到 `main` | 只有 `PROD_AUTO_DEPLOY` 为 `true` 时才运行：测试 → 部署 prod → 冒烟测试。在 `main` 上手动点 “Run workflow” 也会部署 |
+| `CI` | 每个 PR | Python 测试、CDK 测试（不连接 AWS，包括 cdk-nag） |
+| `Security` | 每个 PR、每次部署前、每周一 | gitleaks、bandit、pip-audit、npm audit、Trivy，详见 [docs/security.md](security.md) |
+| `Deploy staging` | push 到 `dev`（也就是 PR 合并后） | 测试和安全检查 → 部署 staging → `scripts/smoke-test.sh staging` |
+| `Deploy prod` | push 到 `main` | 只有 `PROD_AUTO_DEPLOY` 为 `true` 时才运行：测试和安全检查 → 部署 prod → 冒烟测试。在 `main` 上手动点 “Run workflow” 也会部署 |
 
 冒烟测试依次运行：demo、真实数据 dry run、SEC 提醒 dry run。**它们不发邮件**，SSM 里缺密钥时会失败。
 
@@ -36,6 +37,7 @@ export AWS_PROFILE=clever-trade-admin
 cd infra && npm ci && npm run build
 npx cdk bootstrap aws://<账号 ID>/eu-central-1        # 已完成
 npx cdk deploy CleverTrade-CICD                        # OIDC 和部署角色
+npx cdk deploy CleverTrade-AccountSecurity             # ECR 推送扫描、Access Analyzer（免费）
 gh variable set AWS_ACCOUNT_ID --body <账号 ID>
 gh variable set PROD_AUTO_DEPLOY --body false
 ```

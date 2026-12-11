@@ -5,9 +5,12 @@
  *                        unless -c staging_schedules=true (they would share API quotas with prod)
  *   CleverTrade-Prod     production; deployed from main; schedules on
  *   CleverTrade-CICD     GitHub OIDC and the two deploy roles used by GitHub Actions
+ *   CleverTrade-AccountSecurity  free account-wide findings: ECR scan on push, IAM Access Analyzer
  * The alarm address is passed with -c alarm_email=... at deploy time, never stored in the repository.
  */
-import { App } from "aws-cdk-lib";
+import { App, Aspects } from "aws-cdk-lib";
+import { AwsSolutionsChecks } from "cdk-nag";
+import { AccountSecurityStack } from "../lib/account-security-stack";
 import { CicdStack } from "../lib/cicd-stack";
 import { CleverTradeStack } from "../lib/stack";
 
@@ -30,3 +33,8 @@ new CleverTradeStack(app, "CleverTrade-Prod", {
 });
 // GitHub IDs: owner 88537773, repository 1490348493 (gh api repos/Shaoxiang2021/Clever-Trade).
 new CicdStack(app, "CleverTrade-CICD", { env, repo: "Shaoxiang2021@88537773/Clever-Trade@1490348493" });
+
+new AccountSecurityStack(app, "CleverTrade-AccountSecurity", { env });
+
+// AWS Solutions security rules: any unsuppressed finding fails synth, and therefore every deploy.
+Aspects.of(app).add(new AwsSolutionsChecks({ verbose: true }));
