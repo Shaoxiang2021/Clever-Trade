@@ -2,7 +2,9 @@
 
 只用免费的工具和 AWS 功能。**任何一项检查失败，staging 和 prod 都不会部署**：两个部署 workflow 都依赖 `Security` 和 `CI`。
 
-## 代码和依赖（GitHub Actions：`.github/workflows/security.yml`）
+## 代码和依赖（`scripts/check.sh`，GitHub Actions 的 `CI` 和 `Security` 都调用它）
+本地运行和 CI 完全相同：`scripts/check.sh`（全部），或者 `scripts/check.sh secrets|python|node|image|test`。
+
 运行时机：每个 PR、每次部署前，以及每周一在默认分支上扫描一次，用来发现新公布的漏洞。
 
 | 检查 | 工具 | 失败条件 |
