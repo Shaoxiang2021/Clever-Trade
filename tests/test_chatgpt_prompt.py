@@ -33,8 +33,16 @@ class ChatGptPromptTests(unittest.TestCase):
         self.assertIn("\n".join(CHATGPT_PROMPT), markdown)
         html = render_html(report)
         self.assertIn("<h2>交给 ChatGPT 分析（可选）</h2>", html)
-        self.assertIn("区分“原文写明的事实”和“你的推断”", html)
+        self.assertIn("这是你的推断，请标明", html)
         self.assertIn("AI 的解读也可能出错", html)
+
+    def test_prompt_covers_format_quiet_days_price_moves_and_limits(self):
+        text = "\n".join(CHATGPT_PROMPT)
+        for phrase in ("一句话结论", "今天没有需要特别注意的新消息", "无新条目", "高、中、低", "未读原文",
+                       "10b5-1", "1.5 个百分点", "联网搜索", "注明来源", "换算成德国时间",
+                       "不要给出买入或卖出建议", "不要编造信息"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)
 
 
 if __name__ == "__main__":
