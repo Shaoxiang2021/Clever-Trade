@@ -124,12 +124,19 @@ class NewsItem:
     body_detail: str = ""
     revenue_comparisons: tuple[RevenueComparison, ...] = ()
     revenue_fact_check: RevenueFactCheck | None = None
+    publication_precision: Literal["date", "timestamp"] = "timestamp"
+    publication_time_kind: Literal["published", "sec_accepted", "feed_updated"] = "published"
+    amendment: bool = False
+    first_observed_at: datetime | None = None
+    effective_on: date | None = None
 
     def __post_init__(self) -> None:
         require_aware(self.published_at)
         require_aware(self.fetched_at)
         if self.previously_reported_at is not None:
             require_aware(self.previously_reported_at)
+        if self.first_observed_at is not None:
+            require_aware(self.first_observed_at)
         if not self.url.startswith("https://"):
             raise ValueError("news URL must be HTTPS")
         if not isinstance(self.tags, tuple):

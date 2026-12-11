@@ -28,6 +28,7 @@ VERSION = 1
 class SeenEntry:
     first_reported_at: datetime
     run_name: str
+    first_observed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -139,7 +140,11 @@ def load_seen(location: str | Path | StateStore = DEFAULT_STATE_PATH) -> SeenSta
             require_aware(reported)
             if not isinstance(url, str) or not url.startswith("https://") or not isinstance(value.get("run"), str):
                 raise ValueError("unexpected entry")
-            entries[url] = SeenEntry(reported, value["run"])
+            observed_raw = value.get("first_observed_at")
+            observed = datetime.fromisoformat(observed_raw) if observed_raw is not None else None
+            if observed is not None:
+                require_aware(observed)
+            entries[url] = SeenEntry(reported, value["run"], observed)
         return SeenState(entries, token=token)
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return SeenState({}, False, "去重记录无法读取，本次全部按新条目处理", token)
@@ -149,7 +154,10 @@ def _encode(entries: Mapping[str, SeenEntry]) -> bytes:
     payload = {
         "version": VERSION,
         "entries": {
-            url: {"first_reported_at": entry.first_reported_at.isoformat(), "run": entry.run_name}
+            url: {
+                "first_reported_at": entry.first_reported_at.isoformat(), "run": entry.run_name,
+                "first_observed_at": entry.first_observed_at.isoformat() if entry.first_observed_at is not None else None,
+            }
             for url, entry in sorted(entries.items())
         },
     }
@@ -158,7 +166,7 @@ def _encode(entries: Mapping[str, SeenEntry]) -> bytes:
 
 def record_seen(
     location: str | Path | StateStore, state: SeenState, urls: Iterable[str], run_name: str, now: datetime,
-    attempts: int = 3,
+    attempts: int = 3, *, observations: Mapping[str, datetime] | None = None,
 ) -> int:
     """Add urls not yet known, drop entries older than RETENTION and write. Returns the new count.
 
@@ -168,13 +176,16 @@ def record_seen(
     require_aware(now)
     store = open_store(location)
     urls = tuple(urls)
+    observations = observations or {}
     for attempt in range(attempts):
         entries = {url: entry for url, entry in state.entries.items() if now - entry.first_reported_at <= RETENTION}
         added = 0
         for url in urls:
             if url not in entries:
-                entries[url] = SeenEntry(now, run_name)
+                entries[url] = SeenEntry(now, run_name, observations.get(url))
                 added += 1
+            elif (entry := entries[url]).first_observed_at is not None and url in observations:
+                entries[url] = replace(entry, first_observed_at=min(entry.first_observed_at, observations[url]))
         try:
             store.write(_encode(entries), state.token)
             return added
@@ -189,7 +200,11 @@ def _mark(items: tuple[NewsItem, ...], state: SeenState) -> tuple[NewsItem, ...]
     marked = []
     for item in items:
         entry = state.entries.get(item.url)
-        marked.append(replace(item, previously_reported_at=entry.first_reported_at, previously_reported_run=entry.run_name) if entry else item)
+        if entry:
+            marked.append(replace(item, previously_reported_at=entry.first_reported_at,
+                                  previously_reported_run=entry.run_name, first_observed_at=entry.first_observed_at))
+        else:
+            marked.append(item)
     return tuple(marked)
 
 
@@ -205,6 +220,10 @@ def annotate_report(report: Report, state: SeenState) -> Report:
     )
 
 
-def report_urls(report: Report) -> tuple[str, ...]:
+def report_items(report: Report) -> tuple[NewsItem, ...]:
     items = [item for section in report.sections for item in section.releases + section.filings]
-    return tuple(item.url for item in items + list(report.regulatory))
+    return (*items, *report.regulatory)
+
+
+def report_urls(report: Report) -> tuple[str, ...]:
+    return tuple(item.url for item in report_items(report))

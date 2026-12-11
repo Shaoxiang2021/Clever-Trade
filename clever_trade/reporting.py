@@ -77,7 +77,14 @@ def _status_note(items: tuple[NewsItem, ...], statuses: tuple[SourceResult, ...]
 def _item_lines(item: NewsItem) -> list[str]:
     flags = [tag for tag in item.tags if tag.startswith("feed updated time")]
     suffix = "；时间为 feed 更新时间，首次发布可能更早" if flags else ""
-    return [f"- {_md(item.title)}（{_when(item.published_at)}，{item.publisher}{suffix}）", f"  来源：{item.url}"]
+    return [f"- {_md(item.title)}（{_news_time(item)}，{item.publisher}{suffix}）", f"  来源：{item.url}"]
+
+
+def _news_time(item: NewsItem) -> str:
+    if item.publication_precision == "date":
+        return f"{item.published_at.date().isoformat()}（具体时间未知）"
+    prefix = "SEC 接收 " if item.publication_time_kind == "sec_accepted" else ""
+    return prefix + _when(item.published_at)
 
 
 def _old_lines(old: tuple[NewsItem, ...]) -> list[str]:
@@ -243,7 +250,7 @@ def _section(section: SymbolSection, relative: str | None = None) -> list[str]:
         for item in new:
             lines += _item_lines(item)
         if new:
-            lines.append("以上来自 SEC 文件元数据（表单类型和事项编号的固定翻译），未阅读正文；具体内容以原文为准。")
+            lines.append("列表展示 SEC 文件元数据。已核对的财报节选和覆盖状态见 JSON 附件。")
         lines += _status_note(section.filings, (section.filing_status,), "SEC EDGAR")
         lines += _old_lines(old)
     return lines
@@ -302,7 +309,7 @@ def render_markdown(report: Report) -> str:
     lines += _regulatory(report)
     lines += [
         "", "## 判断边界",
-        "本版未接入欧洲市场联动、指数/同行比较及文件正文分析，不能判断这些因素对股价的影响。",
+        "行情和披露各有覆盖范围，具体口径与证据见 JSON 附件。",
         "未提供利好/利空评分或当日涨跌预测；标题、文件类型和局部成交量不足以构成交易信号。",
         "", "## 数据源状态",
     ]
@@ -322,7 +329,15 @@ def render_evidence_json(report: Report) -> str:
         if isinstance(value, Decimal):
             return str(value)
         raise TypeError(f"cannot serialize {type(value).__name__}")
-    return json.dumps(asdict(report), default=encode, ensure_ascii=False, indent=2) + "\n"
+    payload = asdict(report)
+    news_groups = [payload["regulatory"]]
+    for section in payload["sections"]:
+        news_groups.extend((section["releases"], section["filings"]))
+    for items in news_groups:
+        for item in items:
+            if item["publication_precision"] == "date":
+                item["published_at"] = item["published_at"].date()
+    return json.dumps(payload, default=encode, ensure_ascii=False, indent=2) + "\n"
 
 
 _STYLE = (
@@ -352,7 +367,7 @@ def _html_items(items: tuple[NewsItem, ...]) -> list[str]:
         updated = any(tag.startswith("feed updated time") for tag in item.tags)
         note = "；时间为 feed 更新时间，首次发布可能更早" if updated else ""
         out.append(
-            f"<li>{_h(item.title)} <span class=\"muted\">（{_h(_when(item.published_at))}，"
+            f"<li>{_h(item.title)} <span class=\"muted\">（{_h(_news_time(item))}，"
             f"{_h(item.publisher)}{note}）</span> {_link(item.url)}</li>"
         )
     out.append("</ul>")
@@ -398,7 +413,7 @@ def _html_section(section: SymbolSection, relative: str | None = None) -> list[s
         new, old = _split(section.filings)
         out += _html_items(new)
         if new:
-            out += _html_paragraphs(["以上来自 SEC 文件元数据（表单类型和事项编号的固定翻译），未阅读正文；具体内容以原文为准。"], "muted")
+            out += _html_paragraphs(["列表展示 SEC 文件元数据。已核对的财报节选和覆盖状态见 JSON 附件。"], "muted")
         out += _html_paragraphs(_status_note(section.filings, (section.filing_status,), "SEC EDGAR"), "warn")
         out += _html_old(old)
     return out
@@ -467,7 +482,7 @@ def render_html(report: Report) -> str:
         out += _html_section(section, _relative_line(report, section))
     out += _html_regulatory(report)
     out += ["<h2>判断边界</h2>"] + _html_paragraphs([
-        "本版未接入欧洲市场联动、指数/同行比较及文件正文分析，不能判断这些因素对股价的影响。",
+        "行情和披露各有覆盖范围，具体口径与证据见 JSON 附件。",
         "未提供利好/利空评分或当日涨跌预测；标题、文件类型和局部成交量不足以构成交易信号。",
     ])
     out.append("<h2>数据源状态</h2><ul>")
