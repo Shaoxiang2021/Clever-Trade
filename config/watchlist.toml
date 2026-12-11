@@ -14,6 +14,7 @@ lookback = "auto"                # "auto" = 回看到上一交易日收盘；也
 # feeds：公司官方新闻 RSS/Atom；link_prefix 限制只接受该前缀的链接
 # keywords：用于在监管文件中标出“可能相关”
 # benchmark：对比基准，必须是下方 [market] 里的代码；报告会显示“相对基准”的强弱
+# manual_disclosure_url：未自动采集的法定披露官方入口
 
 [[watch]]
 symbol = "NVDA"
@@ -74,7 +75,8 @@ symbol = "SIE"
 name = "Siemens"
 primary_market = "XETR"
 keywords = ["Siemens"]
-# 不在 SEC 申报；本版没有免费德国行情源。法定 Ad-hoc 公告来源（如 EQS）待后续调研。
+# 不在 SEC 申报，本版没有免费德国行情源。法定公告供人工打开核查。
+manual_disclosure_url = "https://www.siemens.com/de-de/company/investor-relations/ad-hoc-releases/"
 feeds = [
   { url = "https://press.siemens.com/global/en/rss.xml", publisher = "Siemens Press", link_prefix = "https://press.siemens.com/global/en/" },
 ]

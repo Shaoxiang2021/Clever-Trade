@@ -87,6 +87,12 @@ def _collect_section(watch: Watch, now: datetime, lookback_start: datetime, sec_
         items, status = collect_feed(now, lookback_start, feed.url, feed.publisher, feed.link_prefix, watch.symbol)
         releases.extend(items)
         release_statuses.append(status)
+    manual_disclosure = None
+    if watch.manual_disclosure_url:
+        manual_disclosure = SourceResult(
+            f"法定披露 ({watch.symbol})", "unavailable", "本轮未覆盖，官方入口供人工核查",
+            now, watch.manual_disclosure_url,
+        )
     filings, filing_status = ((), None)
     if watch.sec_cik is not None:
         filings, filing_status = collect_sec_filings(now, lookback_start, sec_user_agent, watch.sec_cik, watch.symbol)
@@ -98,6 +104,7 @@ def _collect_section(watch: Watch, now: datetime, lookback_start: datetime, sec_
         releases=tuple(sorted(releases, key=lambda item: item.published_at, reverse=True)),
         release_statuses=tuple(release_statuses),
         filings=filings, filing_status=filing_status, benchmark=watch.benchmark,
+        manual_disclosure_status=manual_disclosure,
     )
 
 

@@ -314,7 +314,9 @@ def render_markdown(report: Report) -> str:
         "", "## 数据源状态",
     ]
     for source in report.sources:
-        lines.append(f"- {source.source}：{source.status}；{source.detail}；检查时间 {_when(source.checked_at)}")
+        link = f" <{source.source_url}>" if source.source_url else ""
+        stamp = "" if link else f"；检查时间 {_when(source.checked_at)}"
+        lines.append(f"- {source.source}：{source.status}；{source.detail}{stamp}{link}")
     lines += ["", "## 交给 ChatGPT 分析（可选）", _PROMPT_INTRO, "", "```text", *CHATGPT_PROMPT, "```"]
     lines += ["", "仅供个人研究；由用户自行核查并决定交易，不构成投资建议。", ""]
     return "\n".join(lines)
@@ -487,7 +489,9 @@ def render_html(report: Report) -> str:
     ])
     out.append("<h2>数据源状态</h2><ul>")
     for source in report.sources:
-        out.append(f"<li>{_h(source.source)}：{_h(source.status)}；{_h(source.detail)}；检查时间 {_h(_when(source.checked_at))}</li>")
+        link = f" {_link(source.source_url, '官方入口')}" if source.source_url else ""
+        stamp = "" if link else f"；检查时间 {_h(_when(source.checked_at))}"
+        out.append(f"<li>{_h(source.source)}：{_h(source.status)}；{_h(source.detail)}{stamp}{link}</li>")
     out.append("</ul>")
     out += ["<h2>交给 ChatGPT 分析（可选）</h2>"] + _html_paragraphs([_PROMPT_INTRO])
     out.append('<pre style="white-space:pre-wrap;background:#f6f8fa;border:1px solid #d0d7de;padding:8px;font-size:13px">'
