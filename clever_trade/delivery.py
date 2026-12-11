@@ -6,8 +6,12 @@ the environment (local .env during development) and are never printed or stored.
 
 from __future__ import annotations
 
+import os
 import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from email.message import EmailMessage
 from email.utils import format_datetime, make_msgid
 from zoneinfo import ZoneInfo
@@ -22,6 +26,9 @@ _SHORT_LABELS = {
     "us_before_open": "美股开盘前",
     "us_after_open": "美股开盘后",
 }
+DRY_RUN_RECIPIENT = "dry-run@example.invalid"
+DEFAULT_SMTP_HOST = "smtp.gmail.com"
+DEFAULT_SMTP_PORT = 465
 _ADDRESS = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 
 
@@ -71,3 +78,59 @@ def build_message(
     )
     return message
 
+
+
+class MailConfigError(ValueError):
+    """Names what is missing or invalid; never includes a configured value."""
+
+
+@dataclass(frozen=True)
+class MailSettings:
+    host: str
+    port: int
+    user: str
+    mail_from: str
+    mail_to: str
+    password: str = field(repr=False)
+
+
+def _address(environ: Mapping[str, str], name: str, fallback: str | None = None) -> str:
+    value = (environ.get(name) or fallback or "").strip()
+    if not value:
+        raise MailConfigError(f"{name} is not set")
+    if not valid_address(value):
+        raise MailConfigError(f"{name} is not a valid email address")
+    return value
+
+
+def dry_run_addresses(environ: Mapping[str, str] = os.environ) -> tuple[str, str]:
+    """Preview works without any mail configuration; configured addresses are used when present."""
+    mail_to = (environ.get("MAIL_TO") or "").strip()
+    mail_to = mail_to if valid_address(mail_to) else DRY_RUN_RECIPIENT
+    mail_from = (environ.get("MAIL_FROM") or environ.get("SMTP_USER") or "").strip()
+    return (mail_from if valid_address(mail_from) else DRY_RUN_RECIPIENT), mail_to
+
+
+def settings_from_env(environ: Mapping[str, str] = os.environ) -> MailSettings:
+    user = _address(environ, "SMTP_USER")
+    password = "".join((environ.get("SMTP_APP_PASSWORD") or "").split())  # Gmail shows it in groups of four
+    if not password:
+        raise MailConfigError("SMTP_APP_PASSWORD is not set")
+    host = (environ.get("SMTP_HOST") or DEFAULT_SMTP_HOST).strip()
+    if not re.fullmatch(r"[A-Za-z0-9.\-]+", host):
+        raise MailConfigError("SMTP_HOST is not a valid host name")
+    port_raw = (environ.get("SMTP_PORT") or str(DEFAULT_SMTP_PORT)).strip()
+    if not port_raw.isdigit() or not 1 <= int(port_raw) <= 65535:
+        raise MailConfigError("SMTP_PORT is not a valid port")
+    return MailSettings(
+        host=host, port=int(port_raw), user=user,
+        mail_from=_address(environ, "MAIL_FROM", user), mail_to=_address(environ, "MAIL_TO"),
+        password=password,
+    )
+
+
+def write_eml(message: EmailMessage, path: Path) -> Path:
+    """Write a preview that any mail client can open; never overwrites."""
+    with path.open("xb") as target:
+        target.write(message.as_bytes())
+    return path

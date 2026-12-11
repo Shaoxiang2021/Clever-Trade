@@ -5,7 +5,13 @@ from datetime import date, timedelta
 from email import message_from_bytes, policy
 
 from clever_trade.__main__ import fixture_report
-from clever_trade.delivery import build_message, subject_for, valid_address
+import tempfile
+from pathlib import Path
+
+from clever_trade.delivery import (
+    DRY_RUN_RECIPIENT, MailConfigError, build_message, dry_run_addresses, settings_from_env,
+    subject_for, valid_address, write_eml,
+)
 from clever_trade.models import SourceResult
 from clever_trade.reporting import render_evidence_json, render_html, render_markdown
 from clever_trade.schedule import plan_checkpoints
@@ -84,6 +90,47 @@ class MessageTests(unittest.TestCase):
             build_message(report, "../run", "t", "<p>h</p>", "{}", FROM, TO)
         self.assertFalse(valid_address("no-at-sign"))
         self.assertTrue(valid_address("first.last+tag@example.test"))
+
+
+SECRET = "abcd efgh ijkl mnop"
+GOOD_ENV = {"SMTP_USER": "sender@example.test", "SMTP_APP_PASSWORD": SECRET, "MAIL_TO": "reader@example.test"}
+
+
+class SettingsTests(unittest.TestCase):
+    def test_gmail_defaults_and_password_normalised(self):
+        settings = settings_from_env(GOOD_ENV)
+        self.assertEqual((settings.host, settings.port), ("smtp.gmail.com", 465))
+        self.assertEqual(settings.mail_from, "sender@example.test")
+        self.assertEqual(settings.password, "abcdefghijklmnop")
+        self.assertNotIn("abcd", repr(settings))
+
+    def test_missing_or_invalid_values_name_the_variable_only(self):
+        for env, fragment in (
+            ({**GOOD_ENV, "MAIL_TO": ""}, "MAIL_TO is not set"),
+            ({**GOOD_ENV, "SMTP_APP_PASSWORD": " "}, "SMTP_APP_PASSWORD is not set"),
+            ({**GOOD_ENV, "MAIL_TO": "a@b.test\nBcc: c@d.test"}, "MAIL_TO is not a valid"),
+            ({**GOOD_ENV, "SMTP_PORT": "99999"}, "SMTP_PORT"),
+            ({**GOOD_ENV, "SMTP_HOST": "smtp.gmail.com/evil"}, "SMTP_HOST"),
+        ):
+            with self.subTest(fragment=fragment), self.assertRaises(MailConfigError) as caught:
+                settings_from_env(env)
+            self.assertIn(fragment, str(caught.exception))
+            self.assertNotIn("abcd", str(caught.exception))
+
+    def test_dry_run_needs_no_configuration(self):
+        self.assertEqual(dry_run_addresses({}), (DRY_RUN_RECIPIENT, DRY_RUN_RECIPIENT))
+        self.assertEqual(dry_run_addresses(GOOD_ENV), ("sender@example.test", "reader@example.test"))
+
+
+class EmlTests(unittest.TestCase):
+    def test_eml_is_written_once_and_never_overwritten(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "brief-test-run.eml"
+            write_eml(message_for(fixture_report()), path)
+            parsed = message_from_bytes(path.read_bytes(), policy=policy.default)
+            self.assertEqual(parsed["X-Clever-Trade-Run"], "brief-test-run")
+            with self.assertRaises(FileExistsError):
+                write_eml(message_for(fixture_report()), path)
 
 
 if __name__ == "__main__":
