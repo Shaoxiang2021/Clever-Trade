@@ -6,13 +6,19 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
-import xml.etree.ElementTree as ET
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from email.utils import parsedate_to_datetime
+from typing import TYPE_CHECKING
+
+from defusedxml import ElementTree as SafeET  # rejects entity expansion, DTDs and external entities
 
 from clever_trade.models import NewsItem, Quote, SourceResult
+
+if TYPE_CHECKING:
+    # Type annotation only; all parsing goes through defusedxml.
+    from xml.etree.ElementTree import Element  # nosec B405
 
 
 TWELVE_DATA_URL = "https://api.twelvedata.com/quote"
@@ -20,9 +26,25 @@ TWELVE_DATA_PUBLIC_URL = "https://twelvedata.com/docs"
 Fetch = Callable[[str, Mapping[str, str], int], bytes]
 
 
+class _HttpsOnlyRedirects(urllib.request.HTTPRedirectHandler):
+    """Follow redirects only to https URLs (no downgrade to http, no other schemes)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).scheme != "https":
+            raise ValueError("redirect to a non-https URL refused")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_HttpsOnlyRedirects)
+
+
 def http_get(url: str, headers: Mapping[str, str], max_bytes: int) -> bytes:
+    """GET an https URL with a size limit. Other schemes (file:, http:, ...) are refused."""
+    if urllib.parse.urlsplit(url).scheme != "https":
+        raise ValueError("only https URLs are fetched")
     request = urllib.request.Request(url, headers={"User-Agent": "Clever-Trade/0.1", **headers})
-    with urllib.request.urlopen(request, timeout=10) as response:
+    # The scheme is checked above and on every redirect.
+    with _OPENER.open(request, timeout=10) as response:  # nosec B310
         data = response.read(max_bytes + 1)
     if len(data) > max_bytes:
         raise ValueError("response exceeded size limit")
@@ -44,7 +66,7 @@ def _clean_title(text: str | None) -> str:
     return " ".join((text or "").split())[:500]
 
 
-def _feed_entries(root: ET.Element) -> list[tuple[str, str, datetime, bool]]:
+def _feed_entries(root: Element) -> list[tuple[str, str, datetime, bool]]:
     """Return (title, link, timestamp, timestamp_is_update_time) for RSS 2.0 or Atom."""
     entries = []
     if root.tag == "rss":
@@ -83,7 +105,7 @@ def collect_feed(
     """Official company RSS/Atom headlines; only links under link_prefix are accepted."""
     source = f"{publisher} feed"
     try:
-        root = ET.fromstring(fetch(url, {}, 2_000_000))
+        root = SafeET.fromstring(fetch(url, {}, 2_000_000))
         found: dict[str, NewsItem] = {}
         for title, link, stamp, is_update_time in _feed_entries(root):
             if not title or not link.startswith(link_prefix) or stamp.tzinfo is None:
@@ -95,7 +117,7 @@ def collect_feed(
             found[link] = NewsItem(title, link, publisher, stamp, now, "publisher_claim", "company_release", subject, tags)
         news = tuple(sorted(found.values(), key=lambda entry: entry.published_at, reverse=True))
         return news, SourceResult(source, "ok", f"checked; {len(news)} item(s) in window", now)
-    except (ValueError, TypeError, ET.ParseError, OSError, TimeoutError) as exc:
+    except (ValueError, TypeError, SafeET.ParseError, OSError, TimeoutError) as exc:
         return (), SourceResult(source, "error", _failure(exc), now)
 
 
