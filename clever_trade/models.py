@@ -49,10 +49,14 @@ class NewsItem:
     category: Literal["company_release", "sec_filing", "regulator"] = "company_release"
     subject: str = ""
     tags: tuple[str, ...] = ()
+    previously_reported_at: datetime | None = None  # set when an earlier sent email already carried this item
+    previously_reported_run: str = ""
 
     def __post_init__(self) -> None:
         require_aware(self.published_at)
         require_aware(self.fetched_at)
+        if self.previously_reported_at is not None:
+            require_aware(self.previously_reported_at)
         if not self.url.startswith("https://"):
             raise ValueError("news URL must be HTTPS")
         if not isinstance(self.tags, tuple):
@@ -119,6 +123,7 @@ class Report:
     regulatory_statuses: tuple[SourceResult, ...]
     demo: bool = False
     checkpoint: Checkpoint | None = None
+    dedup_note: str = ""  # non-empty when earlier-report memory was unavailable
 
     def __post_init__(self) -> None:
         require_aware(self.generated_at)
