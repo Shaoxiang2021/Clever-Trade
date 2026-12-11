@@ -18,6 +18,23 @@ BERLIN = ZoneInfo("Europe/Berlin")
 _MARKDOWN_SPECIAL = re.compile(r"([\\`*_\[\]()#<>|!~{}])")
 
 
+CHATGPT_PROMPT = (
+    "附件是我关注的股票的官方信息证据包（JSON）。字段说明：",
+    "- sections：每只股票一项；releases 是公司新闻稿，filings 是 SEC 文件，quote 是行情",
+    "- regulatory：美国商务部 BIS 的出口管制文件；tags 里有 possibly relevant 的是关键词匹配，不代表已确认相关",
+    "- previously_reported_at 不为空：之前的简报已经报告过；请重点看为空的新条目",
+    "- quote_status、release_statuses、filing_status、regulatory_statuses 里 status 不是 ok：该来源检查失败，不代表没有新闻",
+    "- quote：免费数据源的分钟线，只覆盖部分交易所，成交量不是全市场成交量，价格不是可成交报价",
+    "",
+    "请：",
+    "1. 打开新条目的 url，读原文，用中文总结要点；",
+    "2. 分别说明可能的利好或利空，以及影响偏短期还是长期；",
+    "3. 区分“原文写明的事实”和“你的推断”；",
+    "4. 打不开的链接直接说明，不要猜。",
+)
+_PROMPT_INTRO = "想让 ChatGPT 深入分析时：下载本邮件附件中的 JSON 证据包，上传到 ChatGPT，并附上下面这段说明。AI 的解读也可能出错，交易前请自行核对原文。"
+
+
 def _when(value: datetime) -> str:
     return value.astimezone(BERLIN).strftime("%Y-%m-%d %H:%M:%S %Z")
 
@@ -197,6 +214,7 @@ def render_markdown(report: Report) -> str:
     ]
     for source in report.sources:
         lines.append(f"- {source.source}：{source.status}；{source.detail}；检查时间 {_when(source.checked_at)}")
+    lines += ["", "## 交给 ChatGPT 分析（可选）", _PROMPT_INTRO, "", "```text", *CHATGPT_PROMPT, "```"]
     lines += ["", "仅供个人研究；由用户自行核查并决定交易，不构成投资建议。", ""]
     return "\n".join(lines)
 
@@ -364,6 +382,9 @@ def render_html(report: Report) -> str:
     for source in report.sources:
         out.append(f"<li>{_h(source.source)}：{_h(source.status)}；{_h(source.detail)}；检查时间 {_h(_when(source.checked_at))}</li>")
     out.append("</ul>")
+    out += ["<h2>交给 ChatGPT 分析（可选）</h2>"] + _html_paragraphs([_PROMPT_INTRO])
+    out.append('<pre style="white-space:pre-wrap;background:#f6f8fa;border:1px solid #d0d7de;padding:8px;font-size:13px">'
+               + _h("\n".join(CHATGPT_PROMPT)) + "</pre>")
     out += _html_paragraphs(["仅供个人研究；由用户自行核查并决定交易，不构成投资建议。附件为机器可读的 JSON 证据包。"], "muted")
     out.append("</body></html>")
     return "\n".join(out) + "\n"
