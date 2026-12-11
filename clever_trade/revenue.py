@@ -21,6 +21,9 @@ QUARTERS = ("first", "second", "third", "fourth")
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August",
           "September", "October", "November", "December")
 _PERIOD = re.compile(r"(first|second|third|fourth) quarter (?:of )?fiscal (20\d{2})", re.I)
+_ACTUAL = re.compile(
+    r"^Q([1-4]) Fiscal (20\d{2}) Summary\b.*?\)\s+Q([1-4]) FY(\d{2})\b.*?\bRevenue\s*\$\s*([\d,]+)$", re.I,
+)
 _GUIDANCE = re.compile(
     r"Revenue is expected to be\s*\$\s*(\d+(?:\.\d+)?)\s+(billion|million),?\s+plus or minus\s+(\d+(?:\.\d+)?)%",
     re.I,
@@ -51,9 +54,11 @@ def _amounts(item: NewsItem) -> tuple[_Amount, ...]:
     actual = parts.get("actual")
     title = parts.get("title")
     period = _period(title.text) if title else None
-    if actual and period and (match := re.search(r"Revenue\s*\$\s*([\d,]+)$", actual.text, re.I)):
-        value = Decimal(match[1].replace(",", ""))
-        amounts.append(_Amount(actual, period, "actual", value, value, value))
+    if actual and period and (match := _ACTUAL.fullmatch(actual.text)):
+        quarter, year, column_quarter, column_year, raw_value = match.groups()
+        if period == f"FY{year}-Q{quarter}" and (quarter, year[-2:]) == (column_quarter, column_year):
+            value = Decimal(raw_value.replace(",", ""))
+            amounts.append(_Amount(actual, period, "actual", value, value, value))
     outlook = parts.get("outlook")
     period = _period(outlook.text) if outlook else None
     if outlook and period and (match := _GUIDANCE.search(outlook.text)):

@@ -19,7 +19,8 @@ def earnings(days_ago=0, title_quarter="Second", guidance_quarter="third", guida
     ]
     if actual:
         evidence.extend((
-            DisclosureExcerpt("test:actual", ROOT, "test", "GAAP Revenue", f"Revenue ${actual}"),
+            DisclosureExcerpt("test:actual", ROOT, "test", "GAAP Revenue",
+                              f"Q2 Fiscal 2025 Summary GAAP ($ in millions) Q2 FY25 Revenue ${actual}"),
             DisclosureExcerpt("test:period-end", ROOT, "test", "Opening paragraph",
                               "reported revenue for the second quarter ended July 28, 2024"),
         ))
@@ -46,6 +47,11 @@ class RevenueTests(TestCase):
         revised, = _comparisons(earnings(guidance="33.0"), (prior,))
         self.assertEqual(revised.delta_from_prior_midpoint, Decimal("500"))
         self.assertIn("变化", revised.comparison_detail)
+
+    def test_conflicting_period_in_summary_is_not_compared_as_actual(self):
+        mismatched = earnings(title_quarter="First", actual="30,040")
+        only_outlook, = _comparisons(mismatched, ())
+        self.assertEqual(only_outlook.kind, "guidance")
 
     def test_company_facts_requires_available_quarterly_filing(self):
         current = earnings(actual="30,040")
