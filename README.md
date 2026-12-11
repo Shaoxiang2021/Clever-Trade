@@ -1,6 +1,6 @@
 # Clever-Trade（本地原型）
 
-这是只读的个人股票信息原型，不连接券商、不下单、不发邮件、不在 AWS 运行。关注哪些股票由 `config/watchlist.toml` 决定（当前：NVDA、TSLA、AAPL、ANT、SIE）。每次运行生成**一份汇总**的中文 Markdown 简报和 JSON 证据包，内容来自：公司官方新闻 RSS/Atom、SEC EDGAR 文件元数据、Federal Register 上的 BIS（出口管制）文件，以及可选的 Twelve Data 1 分钟行情。没有模型判断、欧洲/美国市场联动分析或当天涨跌预测。
+这是只读的个人股票信息原型，不连接券商、不下单、不在 AWS 运行；只有在明确加 `--send` 时才会发送邮件。关注哪些股票由 `config/watchlist.toml` 决定（当前：NVDA、TSLA、AAPL、ANT、SIE）。每次运行生成**一份汇总**的中文 Markdown 简报和 JSON 证据包，内容来自：公司官方新闻 RSS/Atom、SEC EDGAR 文件元数据、Federal Register 上的 BIS（出口管制）文件，以及可选的 Twelve Data 1 分钟行情。没有模型判断、欧洲/美国市场联动分析或当天涨跌预测。
 
 ## 本地运行
 
@@ -41,6 +41,18 @@ chmod 600 .env
 ```
 
 `live` 和 `check-config` 启动时会自动读取 `.env`：系统中已设置的同名环境变量优先；值为空的行会被忽略；任何值都不会被打印或写进报告。这只是本地开发方案；上云后改用 AWS 的密钥存储（如 SSM Parameter Store），届时另行设计。
+
+## 邮件
+
+报告可以作为邮件发送：标题汇总公告、SEC 文件和可能相关监管文件的条数，以及是否有来源失败；正文是 HTML 加纯文本，附件是 JSON 证据包。默认**不发送**。
+
+```bash
+.venv/bin/python -m clever_trade --mode live --email-dry-run   # 只生成 reports/*.eml 预览，可用邮件客户端打开
+.venv/bin/python -m clever_trade --mode demo --send            # 发送一封虚构的演示邮件，用于测试
+.venv/bin/python -m clever_trade --mode live --send            # 发送真实简报
+```
+
+`--send` 需要在 `.env` 里填写 `SMTP_USER`、`SMTP_APP_PASSWORD`、`MAIL_TO`（见 `.env.example`）。Gmail 要先开启两步验证，再生成“应用专用密码”，**不要使用登录密码**。邮件只发给 `MAIL_TO`。每份报告发送成功后会写一个 `reports/*.sent` 标记，同一份报告不会重复发送。“Email sent” 只表示 SMTP 服务器已接受；是否进了收件箱，或者被分到垃圾邮件，需要你在邮箱里确认。发送失败时退出码为 3。
 
 ## 数据来源
 
@@ -83,4 +95,4 @@ SIE（西门子）不在 SEC 申报；它的法定 Ad-hoc 公告（例如 EQS）
 
 程序只展示标题、文件类型、发布时间和来源链接；外部标题按不可信文本处理（转义 Markdown），不自动确认正文中的事实，也不会判为利好或利空。
 
-本版没有自动定时调度、跨运行的去重状态、邮件、IaC 或 AWS 部署；这些需要后续 feature 分别实现与验收。任何报告均不构成投资建议。
+本版没有自动定时调度、跨运行的去重状态、IaC 或 AWS 部署；这些需要后续 feature 分别实现与验收。任何报告均不构成投资建议。
