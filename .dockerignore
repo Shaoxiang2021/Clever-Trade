@@ -1,0 +1,6 @@
+# Only requirements.txt, clever_trade/ and config/ belong in the image.
+*
+!requirements.txt
+!clever_trade/
+!config/
+**/__pycache__
