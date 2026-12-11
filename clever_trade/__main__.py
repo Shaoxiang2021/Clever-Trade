@@ -18,7 +18,7 @@ from clever_trade.regulatory import collect_bis_documents
 from clever_trade.reporting import render_evidence_json, render_html, render_markdown
 from clever_trade.schedule import BERLIN, CHECKPOINT_LABELS, auto_lookback_start, plan_checkpoints, resolve_checkpoint
 from clever_trade.sources import collect_feed, collect_twelve_data_quote
-from clever_trade.state import DEFAULT_STATE_PATH, annotate_report, load_seen, record_seen, report_urls
+from clever_trade.state import DEFAULT_STATE_PATH, StateConflict, annotate_report, load_seen, record_seen, report_urls
 
 
 def fixture_report() -> Report:
@@ -186,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
     email = parser.add_mutually_exclusive_group()
     email.add_argument("--email-dry-run", action="store_true", help="demo/live: also write the email as a .eml preview; nothing is sent")
     email.add_argument("--send", action="store_true", help="demo/live: send the report email to MAIL_TO (explicit opt-in)")
-    parser.add_argument("--state-file", type=Path, default=DEFAULT_STATE_PATH, help="live mode: memory of items already sent (default: data/state/seen.json)")
+    parser.add_argument("--state-file", default=str(DEFAULT_STATE_PATH), help="live mode: memory of items already sent; a path or s3://bucket/key (default: data/state/seen.json)")
     args = parser.parse_args(argv)
     if (args.email_dry_run or args.send) and args.mode not in ("demo", "live"):
         parser.error("--email-dry-run and --send are only valid with --mode demo or live")
@@ -250,12 +250,12 @@ def main(argv: list[str] | None = None) -> int:
     return 0 if collected else 2
 
 
-def remember_sent(state_file: Path, seen, report: Report, run_name: str) -> None:
+def remember_sent(state_file: str | Path, seen, report: Report, run_name: str) -> None:
     """Only items carried by a sent email are remembered; a failure here never undoes the send."""
     try:
         added = record_seen(state_file, seen, report_urls(report), run_name, report.generated_at)
         print(f"Dedup: {added} new item(s) remembered as sent")
-    except OSError:
+    except (OSError, StateConflict):
         print("Dedup: could not update the sent-items record; the next brief may repeat these items")
 
 
