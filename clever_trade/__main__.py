@@ -10,11 +10,12 @@ from pathlib import Path
 from uuid import uuid4
 
 from clever_trade.config import DEFAULT_PATH, AppConfig, ConfigError, Watch, load_config, verify_sec_ciks
+from clever_trade.delivery import MailConfigError, build_message, dry_run_addresses, send_message, settings_from_env, write_eml
 from clever_trade.filings import collect_sec_filings, user_agent_from_env
 from clever_trade.localenv import load_env_file
 from clever_trade.models import NewsItem, Quote, Report, SourceResult, SymbolSection
 from clever_trade.regulatory import collect_bis_documents
-from clever_trade.reporting import render_evidence_json, render_markdown
+from clever_trade.reporting import render_evidence_json, render_html, render_markdown
 from clever_trade.schedule import BERLIN, CHECKPOINT_LABELS, auto_lookback_start, plan_checkpoints, resolve_checkpoint
 from clever_trade.sources import collect_feed, collect_twelve_data_quote
 
@@ -165,7 +166,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lookback-hours", type=int, help="override the configured lookback (1-168 hours)")
     parser.add_argument("--date", help="plan mode only: Berlin date in YYYY-MM-DD format (default: today)")
     parser.add_argument("--checkpoint", choices=tuple(CHECKPOINT_LABELS), help="live mode only: mark a run within 5 minutes of this checkpoint")
+    email = parser.add_mutually_exclusive_group()
+    email.add_argument("--email-dry-run", action="store_true", help="demo/live: also write the email as a .eml preview; nothing is sent")
+    email.add_argument("--send", action="store_true", help="demo/live: send the report email to MAIL_TO (explicit opt-in)")
     args = parser.parse_args(argv)
+    if (args.email_dry_run or args.send) and args.mode not in ("demo", "live"):
+        parser.error("--email-dry-run and --send are only valid with --mode demo or live")
     if args.lookback_hours is not None and not 1 <= args.lookback_hours <= 168:
         parser.error("--lookback-hours must be between 1 and 168")
     if args.date and args.mode != "plan":
@@ -180,6 +186,11 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(str(exc))
         return 0
     config = None
+    if args.mode == "demo" and (args.email_dry_run or args.send):
+        try:
+            load_env_file()
+        except (ValueError, OSError) as exc:
+            parser.error(f"cannot read local .env: {exc}")
     if args.mode in ("live", "check-config"):
         try:
             load_env_file()
@@ -207,7 +218,33 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Evidence: {evidence_path}")
     for source in report.sources:
         print(f"{source.source}: {source.status} ({source.detail})")
-    return 0 if args.mode == "demo" or any(source.status == "ok" for source in report.sources) else 2
+    collected = args.mode == "demo" or any(source.status == "ok" for source in report.sources)
+    if args.email_dry_run or args.send:
+        delivered = deliver(report, run_name, args.output_dir, send=args.send)
+        if not delivered:
+            return 3
+    return 0 if collected else 2
+
+
+def deliver(report: Report, run_name: str, output_dir: Path, send: bool) -> bool:
+    """Preview or send the report email. Returns False when sending was requested but failed."""
+    text_body = render_markdown(report)
+    html_body = render_html(report)
+    evidence = render_evidence_json(report)
+    if not send:
+        mail_from, mail_to = dry_run_addresses()
+        message = build_message(report, run_name, text_body, html_body, evidence, mail_from, mail_to)
+        print(f"Email preview (not sent): {write_eml(message, output_dir / f'{run_name}.eml')}")
+        return True
+    try:
+        settings = settings_from_env()
+    except MailConfigError as exc:
+        print(f"Email not sent: {exc} (see .env.example)")
+        return False
+    message = build_message(report, run_name, text_body, html_body, evidence, settings.mail_from, settings.mail_to)
+    result = send_message(message, settings, output_dir / f"{run_name}.sent")
+    print(f"Email {result.status}: {result.detail}")
+    return result.status != "error"
 
 
 if __name__ == "__main__":
