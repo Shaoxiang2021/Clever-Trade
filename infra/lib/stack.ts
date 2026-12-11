@@ -16,7 +16,7 @@ import {
 import { Construct } from "constructs";
 
 export interface CleverTradeStackProps extends StackProps {
-  envName: "dev" | "prod";
+  envName: "staging" | "prod";
   schedulesEnabled: boolean;
   alarmEmail?: string;
   monthlyBudgetUsd?: number;
@@ -84,7 +84,9 @@ export class CleverTradeStack extends Stack {
       bucket.grantReadWrite(fn);
       fn.addToRolePolicy(new iam.PolicyStatement({
         actions: ["ssm:GetParametersByPath"],
-        resources: [this.formatArn({ service: "ssm", resource: "parameter", resourceName: `clever-trade/${props.envName}` })],
+        // SSM checks the path as requested ("/clever-trade/<env>/", trailing slash), so allow both forms.
+        resources: [`clever-trade/${props.envName}`, `clever-trade/${props.envName}/*`].map((resourceName) =>
+          this.formatArn({ service: "ssm", resource: "parameter", resourceName })),
       }));
       fn.addToRolePolicy(new iam.PolicyStatement({
         actions: ["kms:Decrypt"],
