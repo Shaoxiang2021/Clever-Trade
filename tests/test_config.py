@@ -35,6 +35,7 @@ class RepoConfigTests(unittest.TestCase):
                          ("XNAS", 1181412, "SPCX", "QQQ"))
         siemens = config.watch[-1]
         self.assertEqual((siemens.primary_market, siemens.sec_cik, siemens.quote_symbol), ("XETR", None, None))
+        self.assertIn("siemens.com", siemens.manual_disclosure_url)
         self.assertEqual(config.regulators[0].agency, "industry-and-security-bureau")
         self.assertEqual(config.symbol_keywords()["ANT"], ("Anthropic",))
         self.assertEqual([item.symbol for item in config.benchmarks], ["QQQ", "SPY", "SMH"])
@@ -73,6 +74,7 @@ class ValidationTests(unittest.TestCase):
         self.assertRejected(variant(watch__0__feeds=[feed]), "https://")
         feed = {"url": "https://example.test/rss", "publisher": "X", "link_prefix": "https://example.test"}
         self.assertRejected(variant(watch__0__feeds=[feed]), "must end with '/'")
+        self.assertRejected(variant(watch__5__manual_disclosure_url="http://example.test/"), "https://")
 
     def test_benchmarks_must_exist_and_respect_rate_limit(self):
         self.assertRejected(variant(watch__0__benchmark="XLK"), "not listed in [market] benchmarks")

@@ -80,7 +80,7 @@ chmod 600 .env
 
 SEC 要求请求头声明联系人，填在下一节的本地 `.env` 里即可；未设置时 SEC 部分会标为“不可用”。该值只用于 HTTP 请求头，不会写入报告、证据包或来源状态。SEC 的访问频率上限是每秒 10 次，本程序每次运行每家公司只请求一次。
 
-SIE（西门子）不在 SEC 申报；它的法定 Ad-hoc 公告（例如 EQS）尚未接入，目前只有新闻稿 RSS。
+SIE（西门子）的普通新闻稿从 RSS 采集。法定 Ad-hoc 披露在报告中标为待人工核查，并附官方入口。本地核验确认西门子页面使用 EQS 数据，但尚未核实该来源允许自动采集后交给 AI 分析。[西门子法定披露](https://www.siemens.com/de-de/company/investor-relations/ad-hoc-releases/) · [西门子使用条款](https://www.siemens.com/de-de/terms-of-use/) · [EQS News 使用条款入口](https://www.eqs-news.com/termsandconditions/)
 
 ## 三个本地采集时间点
 

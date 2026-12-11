@@ -93,9 +93,12 @@ class SourceResult:
     status: Literal["ok", "unavailable", "error"]
     detail: str
     checked_at: datetime
+    source_url: str | None = None
 
     def __post_init__(self) -> None:
         require_aware(self.checked_at)
+        if self.source_url is not None and not self.source_url.startswith("https://"):
+            raise ValueError("source URL must be HTTPS")
 
 
 @dataclass(frozen=True)
@@ -131,10 +134,11 @@ class SymbolSection:
     filings: tuple[NewsItem, ...]
     filing_status: SourceResult | None  # None: company does not file with the SEC
     benchmark: str | None = None  # symbol of a MarketQuote to compare against
+    manual_disclosure_status: SourceResult | None = None
 
     @property
     def sources(self) -> tuple[SourceResult, ...]:
-        extra = (self.filing_status,) if self.filing_status else ()
+        extra = tuple(status for status in (self.filing_status, self.manual_disclosure_status) if status is not None)
         return (self.quote_status,) + self.release_statuses + extra
 
 
