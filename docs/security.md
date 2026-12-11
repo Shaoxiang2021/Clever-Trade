@@ -14,7 +14,9 @@
 | Lambda 镜像 | Trivy | HIGH/CRITICAL，且已有修复版本 |
 | AWS 基础设施 | cdk-nag（AwsSolutions 规则集，在 CDK 测试和每次 synth/deploy 时运行） | 任何没有写明理由的问题 |
 
-供应链：第三方 Action 固定到具体提交（SHA），扫描工具的镜像固定到摘要（digest）。Dependabot 每周向 `dev` 提更新 PR，覆盖 pip、npm、Actions 和 Docker。
+供应链：第三方 Action 固定到具体提交（SHA），扫描工具的镜像固定到摘要（digest）。Dependabot 每周向 `dev` 提更新 PR，覆盖 pip、npm、Actions 和 Docker。以下大版本升级会被忽略，需要时作为单独任务处理：`@types/node`（要和 workflow 使用的 Node 22 保持一致）、`typescript`、`cdk-nag`、Lambda 基础镜像的 Python 版本（要和本地开发、CI 保持一致）。
+
+合并 Dependabot PR 前，先核对固定的 Action SHA 确实对应官方仓库的版本标签：`gh api repos/<owner>/<action>/commits/<tag> -q .sha`。
 
 ## AWS 账号（`CleverTrade-AccountSecurity` stack）
 - **ECR 推送时扫描**（BASIC，免费）：每个新镜像都会扫描，结果在 ECR 控制台的镜像详情里查看。
