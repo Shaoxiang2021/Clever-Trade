@@ -1,5 +1,5 @@
 # Lambda container image for both functions (brief and alert); see docs/plans/.
-FROM public.ecr.aws/lambda/python:3.12
+FROM public.ecr.aws/lambda/python:3.15
 
 # The AWS base image is locked to its Amazon Linux release and lags behind security fixes;
 # upgrade to the latest release at build time
