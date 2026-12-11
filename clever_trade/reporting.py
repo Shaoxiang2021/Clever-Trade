@@ -82,17 +82,28 @@ def _old_lines(old: tuple[NewsItem, ...]) -> list[str]:
     return lines
 
 
+def _pct(value: Decimal | None) -> str:
+    return "不可用" if value is None else f"{value:+.2f}%"
+
+
+def _num(value: Decimal | None) -> str:
+    return "不可用" if value is None else f"{value.quantize(Decimal('0.01'))}"
+
+
 def _quote_lines(quote: Quote | None, status: SourceResult) -> list[str]:
     if quote is None:
-        return [f"当前可用分钟行情：不可用（{status.detail}）。不要把上一交易日价格当作当前报价。"]
-    return [
-        f"价格：{quote.price} {quote.currency}（{quote.source} 的分钟线收盘价，并非可成交报价）",
-        f"场所：{quote.venue}；时段：{quote.session}",
-        f"数据分钟起点：{_when(quote.bar_start)}；采集时间：{_when(quote.fetched_at)}",
-        f"成交量：{quote.volume if quote.volume is not None else '不可用'}；区间：{quote.volume_interval}；覆盖：{quote.volume_scope}",
+        return [f"当前可用行情：不可用（{status.detail}）。不要把其他来源的旧价格当作当前报价。"]
+    state = "美股交易中" if quote.session == "open" else "已收盘：以下为上一交易时段的数据，非实时"
+    lines = [
+        f"价格：{_num(quote.price)} {quote.currency}，较昨收 {_pct(quote.change_pct)}（{state}）",
+        f"昨收 {_num(quote.previous_close)}；开盘 {_num(quote.open)}（开盘跳空 {_pct(quote.gap_pct)}）；"
+        f"日内区间 {_num(quote.day_low)}–{_num(quote.day_high)}；52 周区间 {_num(quote.week52_low)}–{_num(quote.week52_high)}",
+        f"最后成交：{_when(quote.last_update)}；采集时间：{_when(quote.fetched_at)}；场所：{quote.venue}",
+        f"成交量：{quote.volume if quote.volume is not None else '不可用'}（覆盖：{quote.volume_scope}）",
         f"数据说明：{'；'.join(quote.quality_flags) if quote.quality_flags else '无额外标记'}",
         f"行情来源：{quote.source_url}",
     ]
+    return lines
 
 
 def _overview_cell(items: tuple[NewsItem, ...], statuses: tuple[SourceResult, ...], missing: str) -> str:
@@ -109,7 +120,7 @@ def _overview_cell(items: tuple[NewsItem, ...], statuses: tuple[SourceResult, ..
 def _overview(report: Report) -> list[str]:
     lines = ["| 代码 | 公司 | 行情 | 公司公告 | SEC 文件 |", "| --- | --- | --- | --- | --- |"]
     for section in report.sections:
-        quote = f"{section.quote.price} {section.quote.currency}" if section.quote else "不可用"
+        quote = f"{_num(section.quote.price)} {section.quote.currency}" if section.quote else "不可用"
         filing_statuses = (section.filing_status,) if section.filing_status else ()
         lines.append(
             f"| {section.symbol} | {_md(section.name)} | {quote} | "
@@ -362,7 +373,7 @@ def render_html(report: Report) -> str:
     out += _html_paragraphs(header, "muted")
     out += ["<h2>概览</h2>", "<table><tr><th>代码</th><th>公司</th><th>行情</th><th>公司公告</th><th>SEC 文件</th></tr>"]
     for section in report.sections:
-        quote = f"{section.quote.price} {section.quote.currency}" if section.quote else "不可用"
+        quote = f"{_num(section.quote.price)} {section.quote.currency}" if section.quote else "不可用"
         filing_statuses = (section.filing_status,) if section.filing_status else ()
         cells = (section.symbol, section.name, quote,
                  _overview_cell(section.releases, section.release_statuses, "未配置"),

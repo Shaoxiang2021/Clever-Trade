@@ -11,12 +11,11 @@ from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from email.utils import parsedate_to_datetime
-from zoneinfo import ZoneInfo
 
 from clever_trade.models import NewsItem, Quote, SourceResult
 
 
-TWELVE_DATA_URL = "https://api.twelvedata.com/time_series"
+TWELVE_DATA_URL = "https://api.twelvedata.com/quote"
 TWELVE_DATA_PUBLIC_URL = "https://twelvedata.com/docs"
 Fetch = Callable[[str, Mapping[str, str], int], bytes]
 
@@ -100,56 +99,70 @@ def collect_feed(
         return (), SourceResult(source, "error", _failure(exc), now)
 
 
+STALE_AFTER = timedelta(minutes=20)
+
+
+def _decimal(value: object) -> Decimal | None:
+    if value in (None, ""):
+        return None
+    number = Decimal(str(value))
+    if not number.is_finite() or number <= 0:
+        raise ValueError("non-positive price")
+    return number
+
+
 def collect_twelve_data_quote(
     now: datetime, api_key: str | None, fetch: Fetch = http_get, symbol: str = "NVDA"
 ) -> tuple[Quote | None, SourceResult]:
+    """Latest quote with previous close, open, day range and 52-week range (Twelve Data /quote)."""
     source = f"Twelve Data Basic ({symbol})"
     if not api_key:
         return None, SourceResult(source, "unavailable", "TWELVE_DATA_API_KEY not configured", now)
-    params = urllib.parse.urlencode({
-        "symbol": symbol, "interval": "1min", "outputsize": "2", "timezone": "UTC"
-    })
-    url = f"{TWELVE_DATA_URL}?{params}"
+    url = f"{TWELVE_DATA_URL}?{urllib.parse.urlencode({'symbol': symbol, 'timezone': 'UTC'})}"
     try:
-        raw = fetch(url, {"Authorization": f"apikey {api_key}"}, 200_000)
-        payload = json.loads(raw)
+        payload = json.loads(fetch(url, {"Authorization": f"apikey {api_key}"}, 200_000))
         if not isinstance(payload, dict):
             raise ValueError("unexpected data")
         if payload.get("status") == "error":
             code = payload.get("code")
             detail = f"provider rejected request (code {code})" if isinstance(code, int) else "provider rejected request"
             return None, SourceResult(source, "error", detail, now)
-        meta = payload["meta"]
-        if meta.get("symbol") != symbol or meta.get("interval") != "1min":
-            raise ValueError("unexpected symbol or interval")
-        if not isinstance(payload.get("values"), list) or not payload["values"]:
-            return None, SourceResult(source, "unavailable", "no minute bars returned", now)
-        latest = max(payload["values"], key=lambda bar: bar["datetime"])
-        bar_start = datetime.fromisoformat(latest["datetime"])
-        bar_start = bar_start.replace(tzinfo=timezone.utc) if bar_start.tzinfo is None else bar_start.astimezone(timezone.utc)
-        age = now - bar_start
-        if age < timedelta(minutes=-1) or age > timedelta(minutes=20):
-            return None, SourceResult(source, "unavailable", "latest minute bar is outside the 20-minute freshness window", now)
-        price = Decimal(str(latest["close"]))
-        raw_volume = latest.get("volume")
-        volume = int(raw_volume) if raw_volume is not None else None
-        local = bar_start.astimezone(ZoneInfo("America/New_York"))
-        regular = local.weekday() < 5 and (9, 30) <= (local.hour, local.minute) < (16, 0)
+        if payload.get("symbol") != symbol:
+            raise ValueError("unexpected symbol")
+        last_update = datetime.fromtimestamp(int(payload["last_quote_at"]), timezone.utc)
+        if last_update - now > timedelta(minutes=1):
+            raise ValueError("quote time in the future")
+        is_open = payload.get("is_market_open") is True
+        week = payload.get("fifty_two_week") if isinstance(payload.get("fifty_two_week"), dict) else {}
+        flags = ["latest trade on partial free feed, not an executable quote"]
+        if not is_open:
+            flags.append("market closed: values are from the last session, not live")
+        elif now - last_update > STALE_AFTER:
+            minutes = int((now - last_update).total_seconds() // 60)
+            flags.append(f"stale: last update {minutes} minutes before collection")
+        raw_volume = payload.get("volume")
+        exchange = payload.get("exchange") or "unknown exchange"
         quote = Quote(
             symbol=symbol,
-            venue=f"US partial free feed; listed on {meta.get('exchange') or 'unknown exchange'}",
-            currency=meta["currency"],
-            session="regular" if regular else "unclassified",
+            venue=f"US partial free feed; listed on {exchange}",
+            currency=str(payload["currency"]),
+            session="open" if is_open else "closed",
             source=source,
             source_url=TWELVE_DATA_PUBLIC_URL,
-            bar_start=bar_start,
+            last_update=last_update,
             fetched_at=now,
-            price=price,
-            volume=volume,
-            volume_scope="partial US venues (~5% of US volume per provider; NOT consolidated)",
-            volume_interval="1 minute",
-            quality_flags=("minute-bar close, not executable quote",),
+            price=_decimal(payload["close"]),
+            previous_close=_decimal(payload.get("previous_close")),
+            open=_decimal(payload.get("open")),
+            day_high=_decimal(payload.get("high")),
+            day_low=_decimal(payload.get("low")),
+            week52_low=_decimal(week.get("low")),
+            week52_high=_decimal(week.get("high")),
+            volume=int(raw_volume) if raw_volume not in (None, "") else None,
+            volume_scope="partial US venues (~5% of US volume per provider; NOT consolidated, not comparable to average volume)",
+            quality_flags=tuple(flags),
         )
-        return quote, SourceResult(source, "ok", "latest 1-minute bar; partial US venue coverage", now)
-    except (AttributeError, IndexError, KeyError, ValueError, TypeError, InvalidOperation, OSError, TimeoutError) as exc:
+        detail = "latest quote; partial US venue coverage" + ("" if is_open else "; market closed")
+        return quote, SourceResult(source, "ok", detail, now)
+    except (AttributeError, IndexError, KeyError, ValueError, TypeError, InvalidOperation, OSError, TimeoutError, OverflowError) as exc:
         return None, SourceResult(source, "error", _failure(exc), now)

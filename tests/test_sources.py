@@ -1,5 +1,6 @@
 import json
 import unittest
+from decimal import Decimal
 from datetime import datetime, timedelta, timezone
 
 from clever_trade.sources import collect_feed, collect_twelve_data_quote
@@ -58,47 +59,62 @@ class SourceTests(unittest.TestCase):
                                     lambda *_: b"<html><body/></html>")
         self.assertEqual((news, status.status), ((), "error"))
 
-    def test_quote_symbol_is_configurable(self):
-        payload = {
-            "meta": {"symbol": "TSLA", "interval": "1min", "currency": "USD", "exchange": "NASDAQ"},
-            "values": [{"datetime": "2026-12-09 15:01:00", "close": "250.00", "volume": "10"}],
-        }
-        def fake_fetch(url, headers, max_bytes):
-            self.assertIn("symbol=TSLA", url)
-            return json.dumps(payload).encode()
-        quote, status = collect_twelve_data_quote(NOW, "key", fake_fetch, symbol="TSLA")
-        self.assertEqual((quote.symbol, status.source), ("TSLA", "Twelve Data Basic (TSLA)"))
-        _, status = collect_twelve_data_quote(NOW, "key", lambda *_: json.dumps(payload).encode(), symbol="AAPL")
-        self.assertEqual(status.status, "error")
-
     def test_missing_market_key_is_unavailable(self):
         quote, status = collect_twelve_data_quote(NOW, None)
         self.assertIsNone(quote)
         self.assertEqual(status.status, "unavailable")
 
-    def test_minute_quote_retains_partial_volume_label_and_hides_key_from_url(self):
+    def quote_payload(self, **changes):
         payload = {
-            "meta": {"symbol": "NVDA", "interval": "1min", "currency": "USD", "exchange": "NASDAQ"},
-            "values": [{"datetime": "2026-12-09 15:01:00", "close": "123.45", "volume": "500"}],
+            "symbol": "NVDA", "exchange": "NASDAQ", "currency": "USD", "close": "124.875", "previous_close": "125.57000",
+            "open": "125.345", "high": "125.6", "low": "123.9", "volume": "1334089", "average_volume": "243764519",
+            "is_market_open": True, "last_quote_at": int((NOW - timedelta(minutes=1)).timestamp()),
+            "fifty_two_week": {"low": "86.62", "high": "153.13"},
         }
+        return payload | changes
+
+    def test_quote_parses_context_and_hides_key_from_url(self):
         def fake_fetch(url, headers, max_bytes):
+            self.assertIn("api.twelvedata.com/quote", url)
+            self.assertIn("symbol=NVDA", url)
             self.assertNotIn("secret-test-key", url)
             self.assertEqual(headers["Authorization"], "apikey secret-test-key")
-            return json.dumps(payload).encode()
+            return json.dumps(self.quote_payload()).encode()
         quote, status = collect_twelve_data_quote(NOW, "secret-test-key", fake_fetch)
         self.assertEqual(status.status, "ok")
-        self.assertEqual(quote.volume, 500)
+        self.assertEqual((quote.session, quote.price, quote.previous_close), ("open", Decimal("124.875"), Decimal("125.57000")))
+        self.assertEqual((quote.change_pct, quote.gap_pct), (Decimal("-0.55"), Decimal("-0.18")))
+        self.assertEqual((quote.week52_low, quote.week52_high), (Decimal("86.62"), Decimal("153.13")))
         self.assertIn("NOT consolidated", quote.volume_scope)
-        self.assertEqual(quote.session, "regular")
+        self.assertEqual(len(quote.quality_flags), 1)
 
-    def test_stale_minute_bar_is_not_presented_as_current(self):
-        payload = {
-            "meta": {"symbol": "NVDA", "interval": "1min", "currency": "USD"},
-            "values": [{"datetime": "2026-12-08 15:01:00", "close": "123.45", "volume": "500"}],
-        }
+    def test_closed_market_is_labelled_not_live(self):
+        payload = self.quote_payload(is_market_open=False, last_quote_at=int((NOW - timedelta(hours=17)).timestamp()))
         quote, status = collect_twelve_data_quote(NOW, "key", lambda *_: json.dumps(payload).encode())
-        self.assertIsNone(quote)
-        self.assertEqual(status.status, "unavailable")
+        self.assertEqual(quote.session, "closed")
+        self.assertIn("market closed: values are from the last session, not live", quote.quality_flags)
+        self.assertIn("market closed", status.detail)
+
+    def test_stale_open_market_quote_is_flagged(self):
+        payload = self.quote_payload(last_quote_at=int((NOW - timedelta(minutes=45)).timestamp()))
+        quote, _ = collect_twelve_data_quote(NOW, "key", lambda *_: json.dumps(payload).encode())
+        self.assertIn("stale: last update 45 minutes before collection", quote.quality_flags)
+
+    def test_wrong_symbol_or_bad_prices_degrade_to_error(self):
+        for payload in (self.quote_payload(symbol="TSLA"), self.quote_payload(close="0"), self.quote_payload(close="NaN"),
+                        self.quote_payload(last_quote_at=int((NOW + timedelta(hours=1)).timestamp()))):
+            with self.subTest(payload=payload["symbol"] + payload["close"]):
+                quote, status = collect_twelve_data_quote(NOW, "key", lambda *_: json.dumps(payload).encode())
+                self.assertIsNone(quote)
+                self.assertEqual(status.status, "error")
+
+    def test_quote_symbol_is_configurable(self):
+        payload = self.quote_payload(symbol="TSLA")
+        def fake_fetch(url, headers, max_bytes):
+            self.assertIn("symbol=TSLA", url)
+            return json.dumps(payload).encode()
+        quote, status = collect_twelve_data_quote(NOW, "key", fake_fetch, symbol="TSLA")
+        self.assertEqual((quote.symbol, status.source), ("TSLA", "Twelve Data Basic (TSLA)"))
 
     def test_provider_error_does_not_expose_message_or_key(self):
         payload = {"status": "error", "code": 429, "message": "secret-test-key"}
@@ -106,12 +122,10 @@ class SourceTests(unittest.TestCase):
         self.assertIsNone(quote)
         self.assertNotIn("secret-test-key", status.detail)
 
-    def test_malformed_provider_metadata_degrades_to_error(self):
-        payload = {"meta": [], "values": [{"datetime": "2026-12-09 15:01:00", "close": "123.45"}]}
-        quote, status = collect_twelve_data_quote(NOW, "key", lambda *_: json.dumps(payload).encode())
+    def test_malformed_provider_payload_degrades_to_error(self):
+        quote, status = collect_twelve_data_quote(NOW, "key", lambda *_: json.dumps({"symbol": "NVDA"}).encode())
         self.assertIsNone(quote)
         self.assertEqual(status.status, "error")
-
 
 if __name__ == "__main__":
     unittest.main()

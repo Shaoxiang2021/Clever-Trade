@@ -57,8 +57,14 @@ class ReportingTests(unittest.TestCase):
     def test_evidence_has_machine_readable_timestamps_and_decimal(self):
         data = json.loads(render_evidence_json(fixture_report()))
         self.assertEqual(data["sections"][0]["quote"]["price"], "100.00")
-        self.assertIn("+00:00", data["sections"][0]["quote"]["bar_start"])
+        self.assertIn("+00:00", data["sections"][0]["quote"]["last_update"])
+        self.assertEqual(data["sections"][0]["quote"]["previous_close"], "102.00")
         self.assertEqual(data["sections"][0]["filings"][0]["tags"], ["8-K", "8-K 8.01"])
+
+    def test_quote_shows_change_gap_and_ranges(self):
+        markdown = render_markdown(fixture_report())
+        self.assertIn("价格：100.00 USD，较昨收 -1.96%（美股交易中）", markdown)
+        self.assertIn("昨收 102.00；开盘 101.00（开盘跳空 -0.98%）；日内区间 99.50–101.50；52 周区间 60.00–140.00", markdown)
 
     def test_cli_writes_new_files_and_never_overwrites(self):
         with tempfile.TemporaryDirectory() as output_dir:

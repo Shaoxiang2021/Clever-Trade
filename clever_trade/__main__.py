@@ -27,10 +27,12 @@ def fixture_report() -> Report:
     first = SymbolSection(
         symbol="DEMO", name="Fictional Demo Corp", primary_market="XNAS",
         quote=Quote(
-            symbol="DEMO", venue="FICTIONAL TEST VENUE", currency="USD", session="regular",
+            symbol="DEMO", venue="FICTIONAL TEST VENUE", currency="USD", session="open",
             source="FICTIONAL FIXTURE", source_url="https://example.invalid/fixture",
-            bar_start=now - timedelta(minutes=1), fetched_at=now,
-            price=Decimal("100.00"), volume=500, volume_interval="1 minute",
+            last_update=now - timedelta(minutes=1), fetched_at=now,
+            price=Decimal("100.00"), previous_close=Decimal("102.00"), open=Decimal("101.00"),
+            day_high=Decimal("101.50"), day_low=Decimal("99.50"),
+            week52_low=Decimal("60.00"), week52_high=Decimal("140.00"), volume=500,
             volume_scope="FICTIONAL TEST DATA; not a market-wide figure",
         ),
         quote_status=fixture,

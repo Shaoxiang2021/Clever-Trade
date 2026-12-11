@@ -9,17 +9,28 @@ NOW = datetime(2026, 12, 9, 15, 0, tzinfo=timezone.utc)
 
 
 class ModelTests(unittest.TestCase):
-    def test_quote_rejects_naive_time_and_negative_volume(self):
+    def quote(self, **changes):
         values = dict(
-            symbol="NVDA", venue="NASDAQ", currency="USD", session="regular",
+            symbol="NVDA", venue="NASDAQ", currency="USD", session="open",
             source="fixture", source_url="https://example.test/quote",
-            bar_start=NOW, fetched_at=NOW, price=Decimal("100"),
-            volume=10, volume_scope="partial", volume_interval="1m",
+            last_update=NOW, fetched_at=NOW, price=Decimal("99"), previous_close=Decimal("100"),
+            open=Decimal("102"), day_high=None, day_low=None, week52_low=None, week52_high=None,
+            volume=10, volume_scope="partial",
         )
+        return Quote(**(values | changes))
+
+    def test_quote_rejects_naive_time_negative_volume_and_zero_price(self):
         with self.assertRaises(ValueError):
-            Quote(**(values | {"bar_start": datetime(2026, 12, 9)}))
+            self.quote(last_update=datetime(2026, 12, 9))
         with self.assertRaises(ValueError):
-            Quote(**(values | {"volume": -1}))
+            self.quote(volume=-1)
+        with self.assertRaises(ValueError):
+            self.quote(previous_close=Decimal("0"))
+
+    def test_quote_computes_change_and_gap_from_previous_close(self):
+        quote = self.quote()
+        self.assertEqual((quote.change_pct, quote.gap_pct), (Decimal("-1.00"), Decimal("2.00")))
+        self.assertIsNone(self.quote(previous_close=None).change_pct)
 
     def test_news_requires_provenance(self):
         with self.assertRaises(ValueError):
