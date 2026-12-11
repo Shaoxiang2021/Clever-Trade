@@ -94,6 +94,16 @@ SIE（西门子）不在 SEC 申报；它的法定 Ad-hoc 公告（例如 EQS）
 
 超出窗口或该市场休市时，命令会在联网前拒绝打标，不会把任意时间的运行伪装成预定采集。报告和 JSON 证据包同时记录计划时间、实际运行开始时间和日历来源；当前尚未单独记录请求完成时间。未指定 `--checkpoint` 的 `live` 仍可随时手动运行，但报告会注明它不是预设时间点。Nasdaq 日历在所用库中映射到 XNYS 的美国股票常规交易日历；临时停市、日历修订和交易所特别安排，仍须以 [Nasdaq 官方日历](https://www.nasdaq.com/market-activity/stock-market-holiday-schedule)及 [Deutsche Börse 官方日历](https://cashmarket.deutsche-boerse.com/cash-en/trading/trading-calendar-and-trading-hours)的最新公告为准。
 
+## 云部署（AWS）
+
+可以部署到 AWS，每天三个时间点自动发简报，并且每 5 分钟检查关注股票的 SEC 8-K 和 Form 4，有新文件才发一封短邮件。架构是 Lambda 容器加 EventBridge Scheduler，预计每月 €0.1–0.5。设计见 [docs/plans/2026-12-11-cloud-deployment-plan.md](docs/plans/2026-12-11-cloud-deployment-plan.md)，操作步骤见 [docs/deployment.md](docs/deployment.md)。
+
+本地也可以预览 SEC 即时提醒（默认只生成 .eml 预览，不发信）：
+
+```bash
+.venv/bin/python -m clever_trade.alerts --output-dir reports
+```
+
 ## 可选：行情与价格背景
 
 如需行情，自己在 [Twelve Data](https://twelvedata.com/pricing) 注册免费 Basic 账户，把 API key 填进本地 `.env` 的 `TWELVE_DATA_API_KEY`，**不要发到聊天、写进仓库或放进报告**。
