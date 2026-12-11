@@ -44,7 +44,7 @@ chmod 600 .env
 
 ## 邮件
 
-报告可以作为邮件发送：标题汇总公告、SEC 文件和可能相关监管文件的条数，以及是否有来源失败；正文是 HTML 加纯文本，附件是 JSON 证据包。默认**不发送**。
+报告可以作为邮件发送：标题汇总公告、SEC 文件和可能相关监管文件的条数，以及是否有来源失败；正文是 HTML 加纯文本，附件是 JSON 证据包。正文末尾附有一段“交给 ChatGPT 分析”的说明：把 JSON 附件上传到 ChatGPT 并粘贴这段说明，就能让它读原文并区分事实与推断。默认**不发送**。
 
 ```bash
 .venv/bin/python -m clever_trade --mode live --email-dry-run   # 只生成 reports/*.eml 预览，可用邮件客户端打开
