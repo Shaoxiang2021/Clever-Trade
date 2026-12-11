@@ -11,14 +11,16 @@ from uuid import uuid4
 
 from clever_trade.config import DEFAULT_PATH, AppConfig, ConfigError, Watch, load_config, verify_sec_ciks
 from clever_trade.delivery import MailConfigError, build_message, dry_run_addresses, send_message, settings_from_env, write_eml
+from clever_trade.earnings import enrich_earnings
 from clever_trade.filings import collect_sec_filings, user_agent_from_env
 from clever_trade.localenv import load_env_file
 from clever_trade.models import MarketQuote, NewsItem, Quote, Report, SourceResult, SymbolSection
 from clever_trade.regulatory import collect_bis_documents
+from clever_trade.revenue import compare_earnings_revenue
 from clever_trade.reporting import render_evidence_json, render_html, render_markdown
 from clever_trade.schedule import BERLIN, CHECKPOINT_LABELS, auto_lookback_start, plan_checkpoints, resolve_checkpoint
 from clever_trade.sources import collect_feed, collect_twelve_data_quote
-from clever_trade.state import DEFAULT_STATE_PATH, StateConflict, annotate_report, load_seen, record_seen, report_urls
+from clever_trade.state import DEFAULT_STATE_PATH, StateConflict, annotate_report, load_seen, record_seen, report_items
 
 
 def fixture_report() -> Report:
@@ -88,6 +90,8 @@ def _collect_section(watch: Watch, now: datetime, lookback_start: datetime, sec_
     filings, filing_status = ((), None)
     if watch.sec_cik is not None:
         filings, filing_status = collect_sec_filings(now, lookback_start, sec_user_agent, watch.sec_cik, watch.symbol)
+    filings, releases = enrich_earnings(filings, releases, sec_user_agent)
+    filings = compare_earnings_revenue(filings, now, sec_user_agent)
     return SymbolSection(
         symbol=watch.symbol, name=watch.name, primary_market=watch.primary_market,
         quote=quote, quote_status=quote_status,
@@ -252,12 +256,13 @@ def main(argv: list[str] | None = None) -> int:
 
 def remember_sent(state_file: str | Path, seen, report: Report, run_name: str) -> None:
     """Only items carried by a sent email are remembered; a failure here never undoes the send."""
-    remember_sent_urls(state_file, seen, report_urls(report), run_name, report.generated_at)
+    observations = {item.url: item.fetched_at for item in report_items(report)}
+    remember_sent_urls(state_file, seen, observations, run_name, report.generated_at, observations=observations)
 
 
-def remember_sent_urls(state_file: str | Path, seen, urls, run_name: str, now: datetime) -> None:
+def remember_sent_urls(state_file: str | Path, seen, urls, run_name: str, now: datetime, *, observations=None) -> None:
     try:
-        added = record_seen(state_file, seen, urls, run_name, now)
+        added = record_seen(state_file, seen, urls, run_name, now, observations=observations)
         print(f"Dedup: {added} new item(s) remembered as sent")
     except (OSError, StateConflict):
         print("Dedup: could not update the sent-items record; the next brief may repeat these items")

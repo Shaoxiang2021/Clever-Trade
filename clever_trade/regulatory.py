@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
-from clever_trade.models import NewsItem, SourceResult
+from clever_trade.models import DisclosureExcerpt, NewsItem, SourceResult
 from clever_trade.sources import Fetch, _failure, http_get
 
 
@@ -23,6 +23,7 @@ DOCUMENT_URL_PREFIX = "https://www.federalregister.gov/documents/"
 BIS_AGENCY = "industry-and-security-bureau"
 NEW_YORK = ZoneInfo("America/New_York")
 PAGE_SIZE = 100
+_DOCUMENT_NUMBER = re.compile(r"[A-Z0-9]{1,6}-[A-Z0-9-]{1,20}", re.IGNORECASE)
 
 TYPE_LABELS = {
     "Rule": "正式规则（生效日期以原文为准）",
@@ -62,7 +63,9 @@ def query_url(first_day: date, last_day: date, agency: str = BIS_AGENCY) -> str:
         ("conditions[publication_date][lte]", last_day.isoformat()),
         ("order", "newest"),
         ("per_page", str(PAGE_SIZE)),
-    ] + [("fields[]", field) for field in ("title", "type", "abstract", "html_url", "publication_date", "document_number")]
+    ] + [("fields[]", field) for field in (
+        "title", "type", "abstract", "html_url", "publication_date", "document_number", "effective_on", "correction_of",
+    )]
     return f"{API_URL}?{urllib.parse.urlencode(params)}"
 
 
@@ -103,7 +106,19 @@ def collect_bis_documents(
             if not first_day <= published_day <= last_day:
                 continue
             label = TYPE_LABELS.get(doc_type, "其他类型文件")
-            matched = relevance_tags(f"{title} {_clean(entry.get('abstract'), 2000)}", keywords, symbol_keywords)
+            abstract = _clean(entry.get("abstract"), 2000)
+            matched = relevance_tags(f"{title} {abstract}", keywords, symbol_keywords)
+            number = _clean(entry.get("document_number"), 40)
+            document_id = number if _DOCUMENT_NUMBER.fullmatch(number) else None
+            effective_raw = entry.get("effective_on")
+            try:
+                effective_on = date.fromisoformat(effective_raw) if isinstance(effective_raw, str) and effective_raw else None
+            except ValueError:
+                effective_on = None
+            excerpts = (DisclosureExcerpt(
+                id=f"fr:{document_id or url}:abstract", url=url, document_id=document_id or url,
+                locator="Federal Register → Abstract", text=abstract,
+            ),) if abstract else ()
             tags = (str(doc_type) if doc_type in TYPE_LABELS else "Other", "publication date only")
             if matched:
                 tags += ("possibly relevant",) + matched
@@ -117,6 +132,13 @@ def collect_bis_documents(
                 category="regulator",
                 subject=name,
                 tags=tags,
+                document_id=document_id,
+                publication_precision="date",
+                amendment=bool(entry.get("correction_of")),
+                effective_on=effective_on,
+                excerpts=excerpts,
+                body_status="excerpt" if excerpts else None,
+                body_detail="官方摘要，具体条款以正文为准" if excerpts else "",
             )
         news = tuple(sorted(found.values(), key=lambda entry: entry.published_at, reverse=True))
         count = payload.get("count")

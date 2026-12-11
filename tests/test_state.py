@@ -54,6 +54,16 @@ class StateTests(unittest.TestCase):
         record_seen(self.path, load_seen(self.path), [A], "run", NOW)
         self.assertTrue(load_seen(self.path).available)
 
+    def test_first_tracked_observation_is_separate_and_legacy_time_stays_unknown(self):
+        record_seen(self.path, load_seen(self.path), [A], "old", NOW)
+        observation = NOW + timedelta(hours=1)
+        record_seen(self.path, load_seen(self.path), [A, B], "new", NOW + timedelta(hours=2),
+                    observations={A: observation, B: observation})
+        entries = load_seen(self.path).entries
+        self.assertIsNone(entries[A].first_observed_at)
+        self.assertEqual(entries[B].first_observed_at, observation)
+        self.assertEqual(entries[B].first_reported_at, NOW + timedelta(hours=2))
+
 
 if __name__ == "__main__":
     unittest.main()
