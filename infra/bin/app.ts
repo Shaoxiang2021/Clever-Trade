@@ -8,6 +8,7 @@
  * The alarm address is passed with -c alarm_email=... at deploy time, never stored in the repository.
  */
 import { App } from "aws-cdk-lib";
+import { CicdStack } from "../lib/cicd-stack";
 import { CleverTradeStack } from "../lib/stack";
 
 const app = new App();
@@ -27,3 +28,4 @@ new CleverTradeStack(app, "CleverTrade-Prod", {
   alarmEmail,
   monthlyBudgetUsd: 2,
 });
+new CicdStack(app, "CleverTrade-CICD", { env, repo: "Shaoxiang2021/Clever-Trade" });
