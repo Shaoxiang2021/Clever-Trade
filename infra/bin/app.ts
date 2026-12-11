@@ -4,7 +4,7 @@
  *   CleverTrade-Staging  cloud test environment; deployed from the dev branch; schedules off
  *                        unless -c staging_schedules=true (they would share API quotas with prod)
  *   CleverTrade-Prod     production; deployed from main; schedules on
- *   CleverTrade-CICD     GitHub OIDC and the two deploy roles used by GitHub Actions
+ *   CleverTrade-CICD     GitHub OIDC, two deploy roles and the staging configuration audit role
  *   CleverTrade-AccountSecurity  free account-wide findings: ECR scan on push, IAM Access Analyzer
  * The alarm address is passed with -c alarm_email=... at deploy time, never stored in the repository.
  */

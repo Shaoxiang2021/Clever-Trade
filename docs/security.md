@@ -1,6 +1,6 @@
 # 安全检查
 
-只用免费的工具和 AWS 功能。**任何一项检查失败，staging 和 prod 都不会部署**：两个部署 workflow 都依赖 `Security` 和 `CI`。
+staging 和 prod 在部署前都依赖 `Security` 和 `CI`。staging 另有部署后的配置检查。
 
 ## 代码和依赖（`scripts/check.sh`，GitHub Actions 的 `CI` 和 `Security` 都调用它）
 本地运行和 CI 完全相同：`scripts/check.sh`（全部），或者 `scripts/check.sh secrets|python|node|image|test`。
@@ -15,6 +15,18 @@
 | CDK 依赖 | npm audit | moderate 及以上 |
 | Lambda 镜像 | Trivy | HIGH/CRITICAL，且已有修复版本 |
 | AWS 基础设施 | cdk-nag（AwsSolutions 规则集，在 CDK 测试和每次 synth/deploy 时运行） | 任何没有写明理由的问题 |
+
+## Staging 部署后检查
+
+`dev` 上的部署和冒烟测试成功后，`Audit staging with Prowler` 检查真实 AWS 配置。范围是 `eu-central-1` 中 `CleverTrade-Staging` 的一个数据桶和两个未限定版本的 Lambda 函数。首版覆盖 S3 桶级的公开访问阻止和默认加密，以及 Lambda 资源策略和函数 URL 的公开访问。另核对 CDK 预期的四个 S3 桶级公开访问防护开关。
+
+GitHub 使用独立的 `clever-trade-audit-staging` OIDC 角色。采集器从 staging stack 读取预期资源，只针对它们发出配置读取请求。固定版本的 Prowler 原版规则在禁网容器中判断本次配置，容器无需 AWS 凭据。
+
+- **发现问题**时，GitHub Actions 摘要保留对应的检查结果。部署保留，扫描暂按报告模式运行。
+- **权限不足、配置或结果缺失**时，扫描 job 失败并标记为不完整。函数存在且未配置函数 URL 时显示 `NOT CONFIGURED`。
+- 公开仓库的 Actions 摘要只用固定的资源标签、检查名和状态。配置快照在 runner 的临时目录，任务退出时清理。
+
+用 `scripts/check.sh prowler` 在 Docker 内运行离线样本，覆盖正常配置、公开访问、权限不足和空报告。使用角色之前所需的部署步骤见[部署说明](deployment.md)。
 
 供应链：第三方 Action 固定到具体提交（SHA），扫描工具的镜像固定到摘要（digest）。Dependabot 每周向 `dev` 提更新 PR，覆盖 pip、npm、Actions 和 Docker。以下大版本升级会被忽略，需要时作为单独任务处理：`@types/node`（要和 workflow 使用的 Node 22 保持一致）、`typescript`、`cdk-nag`、Lambda 基础镜像的 Python 版本（要和本地开发、CI 保持一致）。
 
