@@ -1,6 +1,6 @@
 # Clever-Trade（本地原型）
 
-这是只读的个人股票信息原型，不连接券商、不下单、不在 AWS 运行；只有在明确加 `--send` 时才会发送邮件。关注哪些股票由 `config/watchlist.toml` 决定（当前：NVDA、TSLA、AAPL、ANT、SIE）。每次运行生成**一份汇总**的中文 Markdown 简报和 JSON 证据包，内容来自：公司官方新闻 RSS/Atom、SEC EDGAR 文件元数据、Federal Register 上的 BIS（出口管制）文件，以及可选的 Twelve Data 1 分钟行情。没有模型判断、欧洲/美国市场联动分析或当天涨跌预测。
+这是只读的个人股票信息原型，不连接券商、不下单、不在 AWS 运行；只有在明确加 `--send` 时才会发送邮件。关注哪些股票由 `config/watchlist.toml` 决定（当前：NVDA、TSLA、AAPL、ANT、SPCX、SIE）。每次运行生成**一份汇总**的中文 Markdown 简报和 JSON 证据包，内容来自：公司官方新闻 RSS/Atom、SEC EDGAR 文件元数据、Federal Register 上的 BIS（出口管制）文件，以及可选的 Twelve Data 1 分钟行情。没有模型判断、欧洲/美国市场联动分析或当天涨跌预测。
 
 ## 本地运行
 

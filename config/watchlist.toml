@@ -60,6 +60,16 @@ keywords = ["Anthropic"]
 # 2026-11 上市；2026-12-09 未找到可用的官方 RSS；重大事件以 SEC 8-K 为准
 
 [[watch]]
+symbol = "SPCX"
+name = "SpaceX"
+primary_market = "XNAS"
+sec_cik = 1181412
+quote_symbol = "SPCX"
+benchmark = "QQQ"
+keywords = ["SpaceX", "Space Exploration Technologies"]
+# 未确认可用的官方 RSS；公司文件使用 SEC EDGAR。
+
+[[watch]]
 symbol = "SIE"
 name = "Siemens"
 primary_market = "XETR"

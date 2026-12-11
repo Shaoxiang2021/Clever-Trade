@@ -28,15 +28,18 @@ def variant(**changes):
 class RepoConfigTests(unittest.TestCase):
     def test_repository_watchlist_is_valid(self):
         config = load_config()
-        self.assertEqual([item.symbol for item in config.watch], ["NVDA", "TSLA", "AAPL", "ANT", "SIE"])
+        self.assertEqual([item.symbol for item in config.watch], ["NVDA", "TSLA", "AAPL", "ANT", "SPCX", "SIE"])
         self.assertEqual(config.lookback, "auto")
+        spacex = config.watch[-2]
+        self.assertEqual((spacex.primary_market, spacex.sec_cik, spacex.quote_symbol, spacex.benchmark),
+                         ("XNAS", 1181412, "SPCX", "QQQ"))
         siemens = config.watch[-1]
         self.assertEqual((siemens.primary_market, siemens.sec_cik, siemens.quote_symbol), ("XETR", None, None))
         self.assertEqual(config.regulators[0].agency, "industry-and-security-bureau")
         self.assertEqual(config.symbol_keywords()["ANT"], ("Anthropic",))
         self.assertEqual([item.symbol for item in config.benchmarks], ["QQQ", "SPY", "SMH"])
         self.assertEqual({item.symbol: item.benchmark for item in config.watch},
-                         {"NVDA": "SMH", "TSLA": "QQQ", "AAPL": "QQQ", "ANT": "QQQ", "SIE": None})
+                         {"NVDA": "SMH", "TSLA": "QQQ", "AAPL": "QQQ", "ANT": "QQQ", "SPCX": "QQQ", "SIE": None})
 
 
 class ValidationTests(unittest.TestCase):
@@ -95,6 +98,7 @@ class VerifySecCikTests(unittest.TestCase):
             "0": {"cik_str": 1045810, "ticker": "NVDA", "title": "x"},
             "1": {"cik_str": 999, "ticker": "TSLA", "title": "x"},
             "2": {"cik_str": 320193, "ticker": "AAPL", "title": "x"},
+            "3": {"cik_str": 1181412, "ticker": "SPCX", "title": "x"},
         }
         seen = {}
         def fake_fetch(url, headers, max_bytes):
