@@ -252,8 +252,12 @@ def main(argv: list[str] | None = None) -> int:
 
 def remember_sent(state_file: str | Path, seen, report: Report, run_name: str) -> None:
     """Only items carried by a sent email are remembered; a failure here never undoes the send."""
+    remember_sent_urls(state_file, seen, report_urls(report), run_name, report.generated_at)
+
+
+def remember_sent_urls(state_file: str | Path, seen, urls, run_name: str, now: datetime) -> None:
     try:
-        added = record_seen(state_file, seen, report_urls(report), run_name, report.generated_at)
+        added = record_seen(state_file, seen, urls, run_name, now)
         print(f"Dedup: {added} new item(s) remembered as sent")
     except (OSError, StateConflict):
         print("Dedup: could not update the sent-items record; the next brief may repeat these items")

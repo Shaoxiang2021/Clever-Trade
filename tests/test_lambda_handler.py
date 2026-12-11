@@ -81,6 +81,22 @@ class BriefHandlerTests(unittest.TestCase):
             lambda_handler.brief({"checkpoint": "whenever"})
 
 
+class AlertHandlerTests(unittest.TestCase):
+    def test_alert_runs_with_cloud_state_and_raises_on_failure(self):
+        with mock.patch.dict("os.environ", ENV), \
+             mock.patch.object(lambda_handler, "load_ssm_parameters", return_value=()), \
+             mock.patch.object(lambda_handler, "archive", return_value=[]), \
+             mock.patch("clever_trade.alerts.run_alert", return_value=0) as run:
+            self.assertEqual(lambda_handler.alert({})["status"], "ok")
+            self.assertEqual(run.call_args.args[0], "s3://bucket/state/seen.json")
+            self.assertTrue(run.call_args.kwargs["send"])
+            lambda_handler.alert({"dry_run": True})
+            self.assertFalse(run.call_args.kwargs["send"])
+            run.return_value = 2
+            with self.assertRaises(lambda_handler.RunFailed):
+                lambda_handler.alert({})
+
+
 class ArchiveTests(unittest.TestCase):
     def test_files_go_under_a_dated_prefix_and_failures_are_not_fatal(self):
         with tempfile.TemporaryDirectory() as folder:

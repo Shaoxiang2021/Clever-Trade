@@ -117,3 +117,24 @@ def brief(event: dict | None, context=None) -> dict:
     if code != 0:
         raise RunFailed(f"brief finished with exit code {code}")
     return {"status": "ok", "archived": len(stored)}
+
+
+def alert(event: dict | None, context=None) -> dict:
+    """SEC instant alert poll. Event {"dry_run": true} writes a preview instead of sending."""
+    from clever_trade.alerts import run_alert
+
+    event = event or {}
+    now = datetime.now(timezone.utc)
+    state_uri = os.environ.get("STATE_URI")
+    if not state_uri:
+        raise RunFailed("STATE_URI is not set")
+    _prepare()
+    with tempfile.TemporaryDirectory() as folder:
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = run_alert(state_uri, Path(folder), send=not event.get("dry_run"), now=now)
+        print(buffer.getvalue(), end="")
+        stored = archive(Path(folder), os.environ.get("ARCHIVE_URI"), now)
+    if code != 0:
+        raise RunFailed(f"alert finished with exit code {code}")
+    return {"status": "ok", "archived": len(stored)}
