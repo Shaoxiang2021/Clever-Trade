@@ -72,6 +72,39 @@ class DisclosureExcerpt:
 
 
 @dataclass(frozen=True)
+class RevenueComparison:
+    """Consolidated quarterly revenue amounts in millions of US dollars."""
+
+    fiscal_period: str
+    kind: Literal["actual", "guidance"]
+    current_evidence_id: str
+    current_midpoint: Decimal
+    current_lower: Decimal
+    current_upper: Decimal
+    prior_excerpt: DisclosureExcerpt | None = None
+    prior_published_at: datetime | None = None
+    prior_midpoint: Decimal | None = None
+    prior_lower: Decimal | None = None
+    prior_upper: Decimal | None = None
+    delta_from_prior_midpoint: Decimal | None = None
+    delta_from_prior_upper: Decimal | None = None
+    comparison_detail: str = ""
+    currency: str = "USD"
+    unit: str = "million"
+
+
+@dataclass(frozen=True)
+class RevenueFactCheck:
+    status: Literal["matched", "different", "unavailable"]
+    detail: str
+    url: str
+    document_id: str | None = None
+    available_at: datetime | None = None
+    value_usd: Decimal | None = None
+    period_end: date | None = None
+
+
+@dataclass(frozen=True)
 class NewsItem:
     title: str
     url: str
@@ -85,9 +118,12 @@ class NewsItem:
     previously_reported_at: datetime | None = None  # set when an earlier sent email already carried this item
     previously_reported_run: str = ""
     event_id: str | None = None
+    document_id: str | None = None
     excerpts: tuple[DisclosureExcerpt, ...] = ()
     body_status: Literal["unavailable", "excerpt"] | None = None
     body_detail: str = ""
+    revenue_comparisons: tuple[RevenueComparison, ...] = ()
+    revenue_fact_check: RevenueFactCheck | None = None
 
     def __post_init__(self) -> None:
         require_aware(self.published_at)

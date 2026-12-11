@@ -149,6 +149,7 @@ def collect_sec_filings(
                 category="sec_filing",
                 subject=subject,
                 tags=(form,) + tuple(f"{form} {code}" for code, _ in items),
+                document_id=accession,
             )
         news = tuple(sorted(found.values(), key=lambda entry: entry.published_at, reverse=True))
         return news, SourceResult(source, "ok", f"checked; {len(news)} tracked filing(s) in window", now)

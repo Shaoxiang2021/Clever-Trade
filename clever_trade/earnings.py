@@ -21,6 +21,7 @@ _SUMMARY = re.compile(
     r"\bQ[1-4] Fiscal 20\d{2} Summary\s+GAAP\s*\(\$ in millions\b.{0,400}?\bRevenue\s*\$\s*[\d,]+",
     re.IGNORECASE,
 )
+_PERIOD_END = re.compile(r"\breported revenue for the \w+ quarter ended [A-Z][a-z]+ \d{1,2}, 20\d{2}\b")
 _OUTLOOK = re.compile(
     r"\bOutlook\s+NVIDIA.{0,300}?\bRevenue is expected to be.{1,150}?\.(?=\s|$)", re.IGNORECASE,
 )
@@ -100,6 +101,7 @@ def _read_earnings(filing: NewsItem, user_agent: str, fetch: Fetch) -> tuple[New
         for name, pattern, locator in (
             ("actual", _SUMMARY, "Quarterly summary → GAAP Revenue"),
             ("outlook", _OUTLOOK, "Outlook → Revenue"),
+            ("period-end", _PERIOD_END, "Opening paragraph → Quarter end"),
         ):
             section = pattern.search(exhibit)
             if section:

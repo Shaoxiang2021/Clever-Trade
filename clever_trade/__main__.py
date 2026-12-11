@@ -16,6 +16,7 @@ from clever_trade.filings import collect_sec_filings, user_agent_from_env
 from clever_trade.localenv import load_env_file
 from clever_trade.models import MarketQuote, NewsItem, Quote, Report, SourceResult, SymbolSection
 from clever_trade.regulatory import collect_bis_documents
+from clever_trade.revenue import compare_earnings_revenue
 from clever_trade.reporting import render_evidence_json, render_html, render_markdown
 from clever_trade.schedule import BERLIN, CHECKPOINT_LABELS, auto_lookback_start, plan_checkpoints, resolve_checkpoint
 from clever_trade.sources import collect_feed, collect_twelve_data_quote
@@ -90,6 +91,7 @@ def _collect_section(watch: Watch, now: datetime, lookback_start: datetime, sec_
     if watch.sec_cik is not None:
         filings, filing_status = collect_sec_filings(now, lookback_start, sec_user_agent, watch.sec_cik, watch.symbol)
     filings, releases = enrich_earnings(filings, releases, sec_user_agent)
+    filings = compare_earnings_revenue(filings, now, sec_user_agent)
     return SymbolSection(
         symbol=watch.symbol, name=watch.name, primary_market=watch.primary_market,
         quote=quote, quote_status=quote_status,
