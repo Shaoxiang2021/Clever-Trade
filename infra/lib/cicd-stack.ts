@@ -1,4 +1,5 @@
-import { ArnFormat, Duration, Stack, StackProps, Tags, aws_iam as iam } from "aws-cdk-lib";
+import { ArnFormat, CfnParameter, Duration, Stack, StackProps, Tags, aws_iam as iam } from "aws-cdk-lib";
+import { NagSuppressions } from "cdk-nag";
 import { Construct } from "constructs";
 
 export interface CicdStackProps extends StackProps {
@@ -52,5 +53,48 @@ export class CicdStack extends Stack {
         })),
       }));
     }
+
+    const auditRole = new iam.Role(this, "StagingAuditRole", {
+      roleName: "clever-trade-audit-staging",
+      description: "Read-only access to the staging configuration used by Prowler",
+      maxSessionDuration: Duration.hours(1),
+      assumedBy: new iam.WebIdentityPrincipal(provider.attrArn, {
+        StringEquals: {
+          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+          "token.actions.githubusercontent.com:sub": `repo:${props.repo}:ref:refs/heads/dev`,
+        },
+      }),
+    });
+    const stagingStackArn = this.formatArn({
+      service: "cloudformation", resource: "stack", resourceName: "CleverTrade-Staging/*",
+    });
+    const auditBucket = new CfnParameter(this, "StagingAuditBucketName", {
+      type: "String",
+      allowedPattern: "[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]",
+      description: "Physical name of the data bucket in the deployed CleverTrade-Staging stack",
+    });
+    const bucketArn = this.formatArn({
+      service: "s3", region: "", account: "", resource: auditBucket.valueAsString,
+    });
+    auditRole.addToPolicy(new iam.PolicyStatement({
+      actions: ["cloudformation:ListStackResources"],
+      resources: [stagingStackArn],
+    }));
+    auditRole.addToPolicy(new iam.PolicyStatement({
+      actions: ["s3:GetBucketPublicAccessBlock", "s3:GetEncryptionConfiguration"],
+      resources: [bucketArn],
+      conditions: { StringEquals: { "s3:ResourceAccount": this.account } },
+    }));
+    auditRole.addToPolicy(new iam.PolicyStatement({
+      actions: ["lambda:GetFunctionConcurrency", "lambda:GetPolicy", "lambda:GetFunctionUrlConfig"],
+      resources: ["brief", "alert"].map((handler) => this.formatArn({
+        service: "lambda", resource: "function", resourceName: `clever-trade-staging-${handler}`,
+        arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+      })),
+    }));
+    NagSuppressions.addResourceSuppressions(auditRole, [
+      { id: "AwsSolutions-IAM5", reason: "The wildcard is the CloudFormation-generated stack ID for CleverTrade-Staging only.",
+        appliesTo: [`Resource::arn:<AWS::Partition>:cloudformation:${this.region}:${this.account}:stack/CleverTrade-Staging/*`] },
+    ], true);
   }
 }

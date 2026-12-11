@@ -8,10 +8,10 @@
 | 环境 | 在哪里 | 对应分支 | 部署方式 | 定时任务 |
 | --- | --- | --- | --- | --- |
 | local | 自己的电脑 | `feature/*` | — | — |
-| staging | `CleverTrade-Staging`，资源 `clever-trade-staging-*`，密钥 `/clever-trade/staging/` | `dev` | 合并到 `dev` 后自动部署，并做冒烟测试 | **关闭**（会和 prod 抢同一个免费 API 额度） |
+| staging | `CleverTrade-Staging`，资源 `clever-trade-staging-*`，密钥 `/clever-trade/staging/` | `dev` | 自动部署、冒烟测试和 Prowler 配置检查 | **关闭**（会和 prod 抢同一个免费 API 额度） |
 | prod | `CleverTrade-Prod`，资源 `clever-trade-prod-*`，密钥 `/clever-trade/prod/` | `main` | 合并到 `main` 后，**仅当仓库变量 `PROD_AUTO_DEPLOY=true` 时**自动部署；默认关闭 | 开启 |
 
-`CleverTrade-CICD`：GitHub OIDC 和两个部署角色。`clever-trade-deploy-staging` 只能由 `dev` 上的 workflow 使用，`clever-trade-deploy-prod` 只能由 `main` 上的 workflow 使用。GitHub 里**不存任何 AWS 密钥**。
+`CleverTrade-CICD` 管理 GitHub OIDC。部署角色分别绑定 `dev` 和 `main`。Prowler 的独立只读角色 `clever-trade-audit-staging` 绑定 `dev`。工作流使用短期凭据。
 
 staging 发出的邮件标题带 `[STAGING]`。
 
@@ -20,7 +20,7 @@ staging 发出的邮件标题带 `[STAGING]`。
 | --- | --- | --- |
 | `CI` | 每个 PR | Python 测试、CDK 测试（不连接 AWS，包括 cdk-nag） |
 | `Security` | 每个 PR、每次部署前、每周一 | gitleaks、bandit、pip-audit、npm audit、Trivy，详见 [docs/security.md](security.md) |
-| `Deploy staging` | push 到 `dev`（也就是 PR 合并后） | 测试和安全检查 → 部署 staging → `scripts/smoke-test.sh staging` |
+| `Deploy staging` | push 到 `dev`（也就是 PR 合并后） | 测试和安全检查 → 部署 staging → `scripts/smoke-test.sh staging` → Prowler |
 | `Deploy prod` | push 到 `main` | 只有 `PROD_AUTO_DEPLOY` 为 `true` 时才运行：测试和安全检查 → 部署 prod → 冒烟测试。在 `main` 上手动点 “Run workflow” 也会部署 |
 
 冒烟测试依次运行：demo、真实数据 dry run、SEC 提醒 dry run。**它们不发邮件**，SSM 里缺密钥时会失败。
@@ -36,11 +36,23 @@ aws sso login --profile clever-trade-admin
 export AWS_PROFILE=clever-trade-admin
 cd infra && npm ci && npm run build
 npx cdk bootstrap aws://<账号 ID>/eu-central-1        # 已完成
-npx cdk deploy CleverTrade-CICD                        # OIDC 和部署角色
 npx cdk deploy CleverTrade-AccountSecurity             # ECR 推送扫描、Access Analyzer（免费）
 gh variable set AWS_ACCOUNT_ID --body <账号 ID>
 gh variable set PROD_AUTO_DEPLOY --body false
 ```
+
+### 初始化 Prowler 的只读角色
+
+第一次设置时，先按下文手动部署 staging，取得已部署数据桶的物理名称。对已有 staging 的账号，在合并启用扫描的 PR 前，用管理员身份更新 `CleverTrade-CICD`。仅接受同一账号、法兰克福区域的 `CleverTrade-Staging` stack 中唯一的 S3 桶。
+
+```bash
+aws cloudformation list-stack-resources \
+  --region eu-central-1 --stack-name CleverTrade-Staging \
+  --query "StackResourceSummaries[?ResourceType=='AWS::S3::Bucket'].PhysicalResourceId" \
+  --output text
+```
+
+将核对过的物理名称作为 `StagingAuditBucketName` 参数更新 `CleverTrade-CICD`。若 staging 桶被替换，按同样步骤更新角色的桶权限。缺少角色或桶权限时，冒烟测试后的扫描会标记失败。实际部署需单独审批。
 
 ## 录入密钥（每个环境一套）
 变量：`SEC_USER_AGENT`、`TWELVE_DATA_API_KEY`、`SMTP_USER`、`SMTP_APP_PASSWORD`、`MAIL_TO`，可选 `MAIL_FROM`、`SMTP_HOST`、`SMTP_PORT`。值和本地 `.env` 相同。
@@ -84,7 +96,7 @@ aws lambda invoke --function-name clever-trade-staging-brief --cli-binary-format
 - **删除**：`npx cdk destroy CleverTrade-Staging`。S3 桶设为保留，不会被删除；确实不要了，到 S3 控制台手动清空并删除。
 
 ## 费用和清理
-- 合计预计每月 €0.1–0.5。GitHub Actions 每次部署约 5 分钟，在私有仓库每月 2,000 分钟的免费额度内。
+- 云资源费用沿用原估算每月 €0.1–0.5。Prowler 使用现有 GitHub runner 和 AWS 只读配置读取。公开仓库的标准 GitHub-hosted runner 分钟免费。[GitHub Actions 计费说明](https://docs.github.com/en/actions/concepts/billing-and-usage)
 - 每次 Python 代码变化都会往 CDK 的 ECR 仓库推一个新镜像，旧镜像不会自动删除。偶尔用 ECR 控制台删掉旧镜像，或者设一条生命周期规则，比如只保留最近 10 个。
 
 ## 告警

@@ -1,6 +1,6 @@
 name: Deploy staging
 
-# Every merge into dev deploys CleverTrade-Staging and runs a smoke test (no email is sent).
+# Every merge into dev deploys CleverTrade-Staging, smoke-tests it and audits its deployed configuration.
 on:
   push:
     branches: [dev]
@@ -12,7 +12,6 @@ concurrency:
 
 permissions:
   contents: read
-  id-token: write # GitHub OIDC; only workflows on dev can assume the staging role
 
 jobs:
   test:
@@ -25,6 +24,9 @@ jobs:
     needs: [test, security]
     if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       # actions/checkout initialises a SHA-1 repository; this repository uses SHA-256 object IDs.
       - name: Check out (SHA-256 repository)
@@ -52,3 +54,32 @@ jobs:
         run: npm ci && npm run build && npx cdk deploy CleverTrade-Staging --require-approval never
       - name: Smoke test
         run: scripts/smoke-test.sh staging
+
+  audit:
+    name: Audit staging with Prowler
+    needs: deploy
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q --depth=1 origin "${GITHUB_SHA}"
+          git checkout -q FETCH_HEAD
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/clever-trade-audit-staging
+          aws-region: eu-central-1
+          mask-aws-account-id: true
+      - name: Check staging resource configuration
+        env:
+          EXPECTED_AWS_ACCOUNT: ${{ vars.AWS_ACCOUNT_ID }}
+        run: bash scripts/staging-prowler.sh

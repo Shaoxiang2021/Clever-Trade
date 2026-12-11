@@ -8,6 +8,7 @@
 #   scripts/check.sh node       npm audit (CDK dependencies)
 #   scripts/check.sh secrets    gitleaks over the full git history (values redacted)
 #   scripts/check.sh image      build the Lambda image and scan it with Trivy
+#   scripts/check.sh prowler    test pinned Prowler checks with offline staging fixtures
 #
 # Containers get a copy of the working tree without .env, .venv, .git, data/, reports/ and
 # node_modules, so local secrets and state never reach a check.
@@ -46,7 +47,7 @@ check_test() {
 
 check_python() {
   section "bandit (Python static analysis)"
-  in_python "pip install -q $BANDIT && bandit -q -r clever_trade && echo 'bandit: no issues'"
+  in_python "pip install -q $BANDIT && bandit -q -r clever_trade scripts/staging_audit.py && echo 'bandit: no issues'"
   section "pip-audit (Python dependencies)"
   in_python "pip install -q $PIP_AUDIT && pip-audit -r requirements.txt"
 }
@@ -69,13 +70,22 @@ check_image() {
   echo "trivy: no fixable HIGH/CRITICAL findings"
 }
 
+check_prowler() {
+  section "Prowler staging audit (offline fixtures)"
+  docker run --rm --network none \
+    --entrypoint /home/prowler/.venv/bin/python \
+    --mount "type=bind,src=$PWD/scripts/staging_audit.py,dst=/audit/staging_audit.py,readonly" \
+    --mount "type=bind,src=$PWD/scripts/tests/test_staging_audit.py,dst=/audit/test_staging_audit.py,readonly" \
+    --workdir /audit "$(cat scripts/prowler-image.txt)" -B -m unittest -v test_staging_audit
+}
+
 targets=("$@")
 [ ${#targets[@]} -eq 0 ] && targets=(all)
 for target in "${targets[@]}"; do
   case "$target" in
-    all) check_test; check_python; check_node; check_secrets; check_image ;;
-    test|python|node|secrets|image) "check_$target" ;;
-    *) echo "unknown check: $target (use all, test, python, node, secrets or image)" >&2; exit 2 ;;
+    all) check_test; check_python; check_node; check_secrets; check_image; check_prowler ;;
+    test|python|node|secrets|image|prowler) "check_$target" ;;
+    *) echo "unknown check: $target (use all, test, python, node, secrets, image or prowler)" >&2; exit 2 ;;
   esac
 done
 printf '\nAll requested checks passed: %s\n' "${targets[*]}"
