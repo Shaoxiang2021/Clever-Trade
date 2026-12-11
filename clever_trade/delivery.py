@@ -8,10 +8,13 @@ from __future__ import annotations
 
 import os
 import re
+import smtplib
+import ssl
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 from email.message import EmailMessage
 from email.utils import format_datetime, make_msgid
 from zoneinfo import ZoneInfo
@@ -134,3 +137,42 @@ def write_eml(message: EmailMessage, path: Path) -> Path:
     with path.open("xb") as target:
         target.write(message.as_bytes())
     return path
+
+
+@dataclass(frozen=True)
+class DeliveryResult:
+    status: Literal["sent", "skipped", "error"]
+    detail: str
+
+
+def _connect(settings: MailSettings) -> smtplib.SMTP:
+    context = ssl.create_default_context()
+    if settings.port == 465:
+        return smtplib.SMTP_SSL(settings.host, settings.port, timeout=30, context=context)
+    connection = smtplib.SMTP(settings.host, settings.port, timeout=30)
+    connection.starttls(context=context)
+    return connection
+
+
+def send_message(message: EmailMessage, settings: MailSettings, marker: Path) -> DeliveryResult:
+    """Send once per report. The marker is written only after the server accepted the message."""
+    if marker.exists():
+        return DeliveryResult("skipped", "already sent for this report; not sending again")
+    try:
+        with _connect(settings) as connection:
+            connection.login(settings.user, settings.password)
+            refused = connection.send_message(message, from_addr=settings.mail_from, to_addrs=[settings.mail_to])
+    except smtplib.SMTPAuthenticationError:
+        return DeliveryResult("error", "SMTP login failed; check SMTP_USER and the app password")
+    except smtplib.SMTPException as exc:
+        return DeliveryResult("error", f"SMTP error ({type(exc).__name__})")
+    except (OSError, TimeoutError):
+        return DeliveryResult("error", "network error or timeout while sending")
+    if refused:
+        return DeliveryResult("error", "recipient refused by SMTP server")
+    try:
+        with marker.open("x", encoding="utf-8") as target:
+            target.write(f"accepted {datetime.now(timezone.utc).isoformat()} {message['Message-ID']}\n")
+    except FileExistsError:
+        pass
+    return DeliveryResult("sent", "accepted by the SMTP server; arrival in the inbox is not confirmed")

@@ -5,11 +5,13 @@ from datetime import date, timedelta
 from email import message_from_bytes, policy
 
 from clever_trade.__main__ import fixture_report
+import smtplib
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 from clever_trade.delivery import (
-    DRY_RUN_RECIPIENT, MailConfigError, build_message, dry_run_addresses, settings_from_env,
+    DRY_RUN_RECIPIENT, MailConfigError, build_message, dry_run_addresses, send_message, settings_from_env,
     subject_for, valid_address, write_eml,
 )
 from clever_trade.models import SourceResult
@@ -131,6 +133,58 @@ class EmlTests(unittest.TestCase):
             self.assertEqual(parsed["X-Clever-Trade-Run"], "brief-test-run")
             with self.assertRaises(FileExistsError):
                 write_eml(message_for(fixture_report()), path)
+
+
+class SendTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.marker = Path(folder.name) / "brief-test-run.sent"
+        self.settings = settings_from_env(GOOD_ENV)
+        self.message = message_for(fixture_report())
+
+    def fake_smtp(self, **behaviour):
+        smtp = mock.MagicMock()
+        smtp.__enter__.return_value = smtp
+        smtp.send_message.return_value = behaviour.get("refused", {})
+        if "login_error" in behaviour:
+            smtp.login.side_effect = behaviour["login_error"]
+        return smtp
+
+    def test_sends_once_over_ssl_then_skips(self):
+        smtp = self.fake_smtp()
+        with mock.patch("smtplib.SMTP_SSL", return_value=smtp) as factory:
+            first = send_message(self.message, self.settings, self.marker)
+            second = send_message(self.message, self.settings, self.marker)
+        self.assertEqual((first.status, second.status), ("sent", "skipped"))
+        self.assertIn("not confirmed", first.detail)
+        factory.assert_called_once()
+        self.assertEqual(factory.call_args.args[:2], ("smtp.gmail.com", 465))
+        smtp.login.assert_called_once_with("sender@example.test", "abcdefghijklmnop")
+        smtp.send_message.assert_called_once_with(self.message, from_addr="sender@example.test", to_addrs=["reader@example.test"])
+        self.assertTrue(self.marker.exists())
+
+    def test_port_587_uses_starttls(self):
+        settings = settings_from_env({**GOOD_ENV, "SMTP_PORT": "587"})
+        smtp = self.fake_smtp()
+        with mock.patch("smtplib.SMTP", return_value=smtp):
+            self.assertEqual(send_message(self.message, settings, self.marker).status, "sent")
+        smtp.starttls.assert_called_once()
+
+    def test_failures_leave_no_marker_and_hide_credentials(self):
+        cases = (
+            (self.fake_smtp(login_error=smtplib.SMTPAuthenticationError(535, b"bad abcdefghijklmnop")), "login failed"),
+            (self.fake_smtp(refused={"reader@example.test": (550, b"no")}), "refused"),
+        )
+        for smtp, fragment in cases:
+            with self.subTest(fragment=fragment), mock.patch("smtplib.SMTP_SSL", return_value=smtp):
+                result = send_message(self.message, self.settings, self.marker)
+            self.assertEqual(result.status, "error")
+            self.assertIn(fragment, result.detail)
+            self.assertNotIn("abcdefghijklmnop", result.detail)
+            self.assertFalse(self.marker.exists())
+        with mock.patch("smtplib.SMTP_SSL", side_effect=OSError("down")):
+            self.assertEqual(send_message(self.message, self.settings, self.marker).detail, "network error or timeout while sending")
 
 
 if __name__ == "__main__":
