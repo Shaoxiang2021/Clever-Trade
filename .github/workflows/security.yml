@@ -1,0 +1,86 @@
+name: Security
+
+# Gate for deployments (both deploy workflows need this) and a weekly scan for new CVEs.
+# Each job runs scripts/check.sh, the same containers used locally.
+on:
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC, default branch
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    name: Secrets in history (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout initialises a SHA-1 repository; this repository uses SHA-256 object IDs.
+      - name: Check out (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+          DEPTH: ""
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q ${DEPTH:+--depth=$DEPTH} origin "${GITHUB_SHA}"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='Checked out %H'
+      - run: scripts/check.sh secrets
+
+  python:
+    name: Python code and dependencies (bandit, pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout initialises a SHA-1 repository; this repository uses SHA-256 object IDs.
+      - name: Check out (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+          DEPTH: "1"
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q ${DEPTH:+--depth=$DEPTH} origin "${GITHUB_SHA}"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='Checked out %H'
+      - run: scripts/check.sh python
+
+  node:
+    name: CDK dependencies (npm audit)
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout initialises a SHA-1 repository; this repository uses SHA-256 object IDs.
+      - name: Check out (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+          DEPTH: "1"
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q ${DEPTH:+--depth=$DEPTH} origin "${GITHUB_SHA}"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='Checked out %H'
+      - run: scripts/check.sh node
+
+  image:
+    name: Lambda image (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout initialises a SHA-1 repository; this repository uses SHA-256 object IDs.
+      - name: Check out (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+          DEPTH: "1"
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q ${DEPTH:+--depth=$DEPTH} origin "${GITHUB_SHA}"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='Checked out %H'
+      - run: scripts/check.sh image

@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout initialises a SHA-1 repository; this repository uses SHA-256 object IDs.
+      - name: Check out (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+          DEPTH: "1"
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q ${DEPTH:+--depth=$DEPTH} origin "${GITHUB_SHA}"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='Checked out %H'
+      - name: Python and CDK tests (same containers as scripts/check.sh locally)
+        run: scripts/check.sh test

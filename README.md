@@ -4,17 +4,23 @@
 
 ## 本地运行
 
-需要 Python 3.12+。交易日历使用免费、Apache-2.0 许可的 `exchange-calendars`；从仓库根目录创建虚拟环境并安装依赖：
+开发和检查分开：
+- **开发**：本机的 `.venv`，只用来手动运行简报、发测试邮件，以及编辑器的自动补全。它只装 `requirements.txt` 里的依赖，随时可以删掉重建。
+- **检查**：`scripts/check.sh` 在固定版本的容器里运行全部测试和安全检查，GitHub CI 运行的就是这个脚本。它不使用 `.venv`，也看不到 `.env`、`data/` 和 `reports/`。只需要安装 Docker。
 
 ```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m unittest discover -s tests -v
+# 开发环境（需要 Python 3.12 和 uv：sudo snap install astral-uv --classic）
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements.txt
 .venv/bin/python -m clever_trade --mode demo
 .venv/bin/python -m clever_trade --mode live
+
+# 检查（和 CI 完全相同）
+scripts/check.sh            # 全部，约 1–2 分钟
+scripts/check.sh test       # 只跑测试；另有 python、node、secrets、image
 ```
 
-若 Ubuntu/WSL 提示缺少 `ensurepip`，需要先安装系统的 `python3.12-venv` 包；也可以用 `uv venv .venv` 和 `uv pip install --python .venv/bin/python -r requirements.txt`。本项目的 `.venv/` 已被 Git 忽略。
+`.venv` 出问题时直接重建：`rm -rf .venv`，然后重新运行上面两条 uv 命令。检查用到的镜像和缓存可以用 `docker image prune` 和 `docker volume rm clever-trade-pip-cache clever-trade-npm-cache clever-trade-trivy-cache` 清理。
 
 `demo` 不联网，所有数据都是虚构测试样本，**不可用于交易**。`live` 按配置访问各官方来源；某个来源未配置、缺少 key 或访问失败时，报告仍会生成，并分别写明“未配置”“不可用”或“无法判断”，不会写成“没有新闻”。输出保存在被 Git 忽略的 `reports/`，每次运行创建新的 `.md` 和 `.json` 文件，不覆盖旧报告。用 `--output-dir` 改变输出目录，用 `--config` 指定其他配置文件。
 
@@ -96,7 +102,7 @@ SIE（西门子）不在 SEC 申报；它的法定 Ad-hoc 公告（例如 EQS）
 
 ## 云部署（AWS）
 
-可以部署到 AWS，每天三个时间点自动发简报，并且每 5 分钟检查关注股票的 SEC 8-K 和 Form 4，有新文件才发一封短邮件。架构是 Lambda 容器加 EventBridge Scheduler，预计每月 €0.1–0.5。设计见 [docs/plans/2026-12-11-cloud-deployment-plan.md](docs/plans/2026-12-11-cloud-deployment-plan.md)，操作步骤见 [docs/deployment.md](docs/deployment.md)。
+可以部署到 AWS，每天三个时间点自动发简报，并且每 5 分钟检查关注股票的 SEC 8-K 和 Form 4，有新文件才发一封短邮件。架构是 Lambda 容器加 EventBridge Scheduler，预计每月 €0.1–0.5。设计见 [docs/plans/2026-12-11-cloud-deployment-plan.md](docs/plans/2026-12-11-cloud-deployment-plan.md)，操作步骤见 [docs/deployment.md](docs/deployment.md)，安全检查见 [docs/security.md](docs/security.md)。
 
 本地也可以预览 SEC 即时提醒（默认只生成 .eml 预览，不发信）：
 

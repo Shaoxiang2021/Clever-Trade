@@ -1,27 +1,40 @@
 #!/usr/bin/env node
 /**
- * Two independent stacks in one account: CleverTrade-dev (schedules off unless
- * -c dev_schedules=true) and CleverTrade-prod. Deploy one at a time, e.g.
- *   npx cdk deploy CleverTrade-dev -c alarm_email=you@example.com
- * The alarm address is passed at deploy time and never stored in the repository.
+ * Stacks in one account, separated by name prefix and IAM scope:
+ *   CleverTrade-Staging  cloud test environment; deployed from the dev branch; schedules off
+ *                        unless -c staging_schedules=true (they would share API quotas with prod)
+ *   CleverTrade-Prod     production; deployed from main; schedules on
+ *   CleverTrade-CICD     GitHub OIDC and the two deploy roles used by GitHub Actions
+ *   CleverTrade-AccountSecurity  free account-wide findings: ECR scan on push, IAM Access Analyzer
+ * The alarm address is passed with -c alarm_email=... at deploy time, never stored in the repository.
  */
-import { App } from "aws-cdk-lib";
+import { App, Aspects } from "aws-cdk-lib";
+import { AwsSolutionsChecks } from "cdk-nag";
+import { AccountSecurityStack } from "../lib/account-security-stack";
+import { CicdStack } from "../lib/cicd-stack";
 import { CleverTradeStack } from "../lib/stack";
 
 const app = new App();
 const alarmEmail = app.node.tryGetContext("alarm_email") as string | undefined;
 const env = { account: process.env.CDK_DEFAULT_ACCOUNT, region: "eu-central-1" };
 
-new CleverTradeStack(app, "CleverTrade-dev", {
+new CleverTradeStack(app, "CleverTrade-Staging", {
   env,
-  envName: "dev",
-  schedulesEnabled: app.node.tryGetContext("dev_schedules") === "true",
+  envName: "staging",
+  schedulesEnabled: app.node.tryGetContext("staging_schedules") === "true",
   alarmEmail,
 });
-new CleverTradeStack(app, "CleverTrade-prod", {
+new CleverTradeStack(app, "CleverTrade-Prod", {
   env,
   envName: "prod",
   schedulesEnabled: true,
   alarmEmail,
   monthlyBudgetUsd: 2,
 });
+// GitHub IDs: owner 88537773, repository 1490348493 (gh api repos/Shaoxiang2021/Clever-Trade).
+new CicdStack(app, "CleverTrade-CICD", { env, repo: "Shaoxiang2021@88537773/Clever-Trade@1490348493" });
+
+new AccountSecurityStack(app, "CleverTrade-AccountSecurity", { env });
+
+// AWS Solutions security rules: any unsuppressed finding fails synth, and therefore every deploy.
+Aspects.of(app).add(new AwsSolutionsChecks({ verbose: true }));

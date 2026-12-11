@@ -1,6 +1,6 @@
 # 上云方案：Lambda 容器 + EventBridge Scheduler（2026-12-11）
 
-状态：用户已批准方案和实现（2026-12-11）。**部署 dev、部署 prod 各需用户另行批准。**
+状态：用户已批准方案和实现（2026-12-11）。同日决定：云上测试环境改名为 **staging**（`dev` 只指分支），并加入 CI/CD，见 [docs/deployment.md](../deployment.md)。
 分支：`feature/cloud-cdk`（从 `dev` 开出，PR 合回 `dev`）。
 
 ## 目标
@@ -32,7 +32,7 @@ EventBridge Scheduler
    - `brief`：事件 `{"checkpoint": "us_after_open"}`；可选 `"dry_run": true`（只生成 .eml 预览，不发信）。生成的文件上传到 `reports/`。
    - `alert`：检查最近 24 小时的 8-K、8-K/A、Form 4；已报告过的（包括简报里的）跳过。新文件合并成一封短邮件，发送成功后写入去重记录。
    - 运行结果为“全部来源失败”或“发信失败”时，Lambda 以错误结束，触发告警。
-4. **CDK**（`infra/`，TypeScript；本机有 Node 但没有 pip，CDK 原生就是 TypeScript。Lambda 代码仍是 Python）：`CleverTrade-dev` 和 `CleverTrade-prod` 两个独立的 stack，资源名和标签都带环境名。dev 的定时任务默认**关闭**，只手动触发测试。
+4. **CDK**（`infra/`，TypeScript；本机有 Node 但没有 pip，CDK 原生就是 TypeScript。Lambda 代码仍是 Python）：`CleverTrade-Staging` 和 `CleverTrade-Prod` 两个独立的 stack，资源名和标签都带环境名。staging 的定时任务默认**关闭**（否则会和 prod 抢同一个免费 API 额度），只手动或在 CI 里做冒烟测试。另有 `CleverTrade-CICD`：GitHub OIDC 和两个部署角色。
 
 ## 费用估算（eu-central-1）
 | 资源 | 用量/月 | 费用 |
@@ -52,7 +52,7 @@ prod stack 创建一个 AWS Budgets 月预算（USD 2），超过 80% 发邮件�
 - 用户本机已有 AWS CLI；登录推荐 IAM Identity Center（`aws configure sso`），不建长期密钥。
 - 密钥由用户在 AWS 控制台或 CLI 录入 SSM，不进仓库、不经过聊天。
 - 告警邮箱在部署时用 `-c alarm_email=...` 传入，不写入仓库。
-- 部署顺序：合并到 `dev` → 用户批准后部署 dev，手动触发 `dry_run` 和一次真实发送 → 合并到 `main` → 用户批准后部署 prod。
+- 部署顺序：合并到 `dev` → GitHub Actions 自动部署 staging 并做冒烟测试 → 合并到 `main` → 仓库变量 `PROD_AUTO_DEPLOY` 为 `true` 时自动部署 prod（默认关闭，由用户决定何时开启）。
 - 第一次运行：新的 S3 去重记录是空的，首次提醒会把最近 24 小时的文件发一次；可先把本地 `data/state/seen.json` 复制到 S3 避免。
 - Form 4 较频繁（NVDA 一晚可能 5 份），每次检查只合并成一封邮件；如果嫌多，可以把 `alerts.ALERT_FORMS` 改成只保留 8-K。
 - 操作步骤见 [docs/deployment.md](../deployment.md)。

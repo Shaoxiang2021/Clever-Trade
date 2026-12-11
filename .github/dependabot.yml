@@ -1,0 +1,36 @@
+# Weekly update PRs for dependencies and pinned actions (Dependabot is free for private repositories).
+# Major upgrades that change the runtime or toolchain are separate, planned tasks, not weekly PRs.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule: { interval: weekly }
+    target-branch: dev
+  - package-ecosystem: npm
+    directory: /infra
+    schedule: { interval: weekly }
+    target-branch: dev
+    groups:
+      cdk: { patterns: ["aws-cdk*", "constructs", "cdk-nag"] }
+    ignore:
+      # Type definitions follow the Node.js version the workflows run (22).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      # cdk-nag 3 changes rules and suppression behaviour; upgrade as its own task.
+      - dependency-name: "cdk-nag"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    target-branch: dev
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+    target-branch: dev
+    ignore:
+      # The tag is the Python version (3.12); a new one changes the runtime and must match local
+      # development and CI, so it is upgraded as its own task. OS fixes come from the dnf upgrade.
+      - dependency-name: "*lambda/python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]

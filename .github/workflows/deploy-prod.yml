@@ -1,0 +1,59 @@
+name: Deploy prod
+
+# Merges into main deploy CleverTrade-Prod only while the repository variable
+# PROD_AUTO_DEPLOY is "true" (off by default; the owner decides when to turn it on).
+# A manual run on main ("Run workflow") deploys regardless of the variable.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # GitHub OIDC; only workflows on main can assume the prod role
+
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main' && (vars.PROD_AUTO_DEPLOY == 'true' || github.event_name == 'workflow_dispatch')
+    uses: ./.github/workflows/ci.yml
+
+  security:
+    if: github.ref == 'refs/heads/main' && (vars.PROD_AUTO_DEPLOY == 'true' || github.event_name == 'workflow_dispatch')
+    uses: ./.github/workflows/security.yml
+
+  deploy:
+    needs: [test, security]
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout initialises a SHA-1 repository; this repository uses SHA-256 object IDs.
+      - name: Check out (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+          DEPTH: "1"
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q ${DEPTH:+--depth=$DEPTH} origin "${GITHUB_SHA}"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='Checked out %H'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: infra/package-lock.json
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/clever-trade-deploy-prod
+          aws-region: eu-central-1
+      - name: Deploy CleverTrade-Prod
+        working-directory: infra
+        env:
+          ALARM_EMAIL: ${{ secrets.ALARM_EMAIL }}
+        run: npm ci && npm run build && npx cdk deploy CleverTrade-Prod --require-approval never -c "alarm_email=${ALARM_EMAIL}"
+      - name: Smoke test
+        run: scripts/smoke-test.sh prod
