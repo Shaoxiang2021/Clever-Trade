@@ -50,7 +50,9 @@ class CliDedupTests(unittest.TestCase):
         self.assertIn("Dedup: 0 new item(s)", out)
         subject = smtp.send_message.call_args.args[0]["Subject"]
         self.assertIn("新公告 0 · 新 SEC 0 · 新监管可能相关 0", subject)
-        [second] = sorted((self.root / "out").glob("*.md"))[-1:]
+        # Both runs share the fixture timestamp, so file names only differ by a random suffix:
+        # take the second report's path from its own output instead of sorting names.
+        second = Path(next(line.split("Report: ", 1)[1] for line in out.splitlines() if line.startswith("Report: ")))
         self.assertIn("此前已报告", second.read_text(encoding="utf-8"))
 
     def test_preview_and_plain_live_runs_never_remember(self):
