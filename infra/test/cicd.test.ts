@@ -34,7 +34,9 @@ test("roles get no managed or admin policies; invoke only their own stage", () =
   const policies = Object.values(template.findResources("AWS::IAM::Policy")) as any[];
   const invoke = (stage: string) => JSON.stringify(policies.find((policy) =>
     JSON.stringify(policy.Properties.Roles).includes(`${stage}DeployRole`)));
-  assert.ok(invoke("staging").includes("function:clever-trade-staging-*"));
+  assert.ok(invoke("staging").includes("function:clever-trade-staging-brief"));
+  assert.ok(invoke("staging").includes("function:clever-trade-staging-alert"));
   assert.equal(invoke("staging").includes("clever-trade-prod-"), false);
-  assert.ok(invoke("prod").includes("function:clever-trade-prod-*"));
+  assert.equal(invoke("staging").includes("*"), false);
+  assert.ok(invoke("prod").includes("function:clever-trade-prod-brief"));
 });

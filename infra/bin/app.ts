@@ -7,7 +7,8 @@
  *   CleverTrade-CICD     GitHub OIDC and the two deploy roles used by GitHub Actions
  * The alarm address is passed with -c alarm_email=... at deploy time, never stored in the repository.
  */
-import { App } from "aws-cdk-lib";
+import { App, Aspects } from "aws-cdk-lib";
+import { AwsSolutionsChecks } from "cdk-nag";
 import { CicdStack } from "../lib/cicd-stack";
 import { CleverTradeStack } from "../lib/stack";
 
@@ -30,3 +31,6 @@ new CleverTradeStack(app, "CleverTrade-Prod", {
 });
 // GitHub IDs: owner 88537773, repository 1490348493 (gh api repos/Shaoxiang2021/Clever-Trade).
 new CicdStack(app, "CleverTrade-CICD", { env, repo: "Shaoxiang2021@88537773/Clever-Trade@1490348493" });
+
+// AWS Solutions security rules: any unsuppressed finding fails synth, and therefore every deploy.
+Aspects.of(app).add(new AwsSolutionsChecks({ verbose: true }));

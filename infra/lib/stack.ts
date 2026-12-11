@@ -13,6 +13,7 @@ import {
   aws_sns as sns,
   aws_sns_subscriptions as subscriptions,
 } from "aws-cdk-lib";
+import { NagSuppressions } from "cdk-nag";
 import { Construct } from "constructs";
 
 export interface CleverTradeStackProps extends StackProps {
@@ -50,6 +51,10 @@ export class CleverTradeStack extends Stack {
         { noncurrentVersionExpiration: Duration.days(30) },
       ],
     });
+    NagSuppressions.addResourceSuppressions(bucket, [{
+      id: "AwsSolutions-S1",
+      reason: "Private bucket used only by this stack's two functions; access logs would need a second bucket for little value.",
+    }]);
 
     const ssmPrefix = `/clever-trade/${props.envName}/`;
     const environment = {
@@ -71,6 +76,12 @@ export class CleverTradeStack extends Stack {
         retention: logs.RetentionDays.TWO_WEEKS,
         removalPolicy: RemovalPolicy.DESTROY,
       });
+      // Own role instead of AWSLambdaBasicExecutionRole, which may write to any log group.
+      const role = new iam.Role(this, `${handler}Role`, {
+        assumedBy: new iam.ServicePrincipal("lambda.amazonaws.com"),
+        description: `Clever-Trade ${props.envName} ${handler} function`,
+      });
+      logGroup.grantWrite(role);
       const fn = new lambda.DockerImageFunction(this, `${handler}Function`, {
         functionName: `${name}-${handler}`,
         code: image(handler),
@@ -79,20 +90,38 @@ export class CleverTradeStack extends Stack {
         timeout,
         environment,
         logGroup,
+        role,
         retryAttempts: 0, // a retried run could send the same email twice
       });
-      bucket.grantReadWrite(fn);
-      fn.addToRolePolicy(new iam.PolicyStatement({
+      // S3: read and (conditionally) write the sent-items record, add archive files. No delete, no other keys.
+      role.addToPolicy(new iam.PolicyStatement({
+        actions: ["s3:GetObject", "s3:PutObject"],
+        resources: [bucket.arnForObjects("state/seen.json")],
+      }));
+      role.addToPolicy(new iam.PolicyStatement({ actions: ["s3:PutObject"], resources: [bucket.arnForObjects("reports/*")] }));
+      // Without ListBucket a missing record reads as AccessDenied instead of NoSuchKey (first run).
+      role.addToPolicy(new iam.PolicyStatement({ actions: ["s3:ListBucket"], resources: [bucket.bucketArn] }));
+      role.addToPolicy(new iam.PolicyStatement({
         actions: ["ssm:GetParametersByPath"],
         // SSM checks the path as requested ("/clever-trade/<env>/", trailing slash), so allow both forms.
         resources: [`clever-trade/${props.envName}`, `clever-trade/${props.envName}/*`].map((resourceName) =>
           this.formatArn({ service: "ssm", resource: "parameter", resourceName })),
       }));
-      fn.addToRolePolicy(new iam.PolicyStatement({
+      role.addToPolicy(new iam.PolicyStatement({
         actions: ["kms:Decrypt"],
         resources: ["*"],
         conditions: { StringEquals: { "kms:ViaService": `ssm.${this.region}.amazonaws.com` } },
       }));
+      NagSuppressions.addResourceSuppressions(role, [
+        { id: "AwsSolutions-IAM5", reason: "Log streams are created at run time under the function's own log group.",
+          appliesTo: [{ regex: "/^Resource::<.*Logs.*\\.Arn>:\\*$/g" }] },
+        { id: "AwsSolutions-IAM5", reason: "Archive files get dated names under reports/ only.",
+          appliesTo: [{ regex: "/^Resource::<Data.*\\.Arn>\\/reports\\/\\*$/g" }] },
+        { id: "AwsSolutions-IAM5", reason: "GetParametersByPath reads the parameters under this environment's own path only.",
+          appliesTo: [`Resource::arn:<AWS::Partition>:ssm:${this.region}:${this.account}:parameter/clever-trade/${props.envName}/*`] },
+        { id: "AwsSolutions-IAM5", reason: "The aws/ssm key ARN is unknown at synth time; Decrypt is limited by kms:ViaService to SSM in this region.",
+          appliesTo: ["Resource::*"] },
+      ], true);
       return fn;
     };
     const functions = {
@@ -103,7 +132,11 @@ export class CleverTradeStack extends Stack {
     const schedulerRole = new iam.Role(this, "SchedulerRole", {
       assumedBy: new iam.ServicePrincipal("scheduler.amazonaws.com"),
     });
-    for (const fn of Object.values(functions)) fn.grantInvoke(schedulerRole);
+    // Invoke the functions themselves only (grantInvoke would also allow every version, "<arn>:*").
+    schedulerRole.addToPolicy(new iam.PolicyStatement({
+      actions: ["lambda:InvokeFunction"],
+      resources: Object.values(functions).map((fn) => fn.functionArn),
+    }));
     for (const item of SCHEDULES) {
       new scheduler.CfnSchedule(this, item.id, {
         name: `${name}-${item.id}`,
@@ -120,7 +153,7 @@ export class CleverTradeStack extends Stack {
       });
     }
 
-    const topic = new sns.Topic(this, "Alarms", { topicName: `${name}-alarms` });
+    const topic = new sns.Topic(this, "Alarms", { topicName: `${name}-alarms`, enforceSSL: true });
     if (props.alarmEmail) topic.addSubscription(new subscriptions.EmailSubscription(props.alarmEmail));
     const alarm = (id: string, fn: lambda.IFunction, period: Duration, periods: number, description: string) => {
       const created = new cloudwatch.Alarm(this, id, {

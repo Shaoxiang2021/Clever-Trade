@@ -46,8 +46,10 @@ export class CicdStack extends Stack {
       });
       role.addToPolicy(new iam.PolicyStatement({ actions: ["sts:AssumeRole", "sts:TagSession"], resources: cdkRoles }));
       role.addToPolicy(new iam.PolicyStatement({
-        actions: ["lambda:InvokeFunction"],
-        resources: [this.formatArn({ service: "lambda", resource: "function", resourceName: `clever-trade-${stage}-*`, arnFormat: ArnFormat.COLON_RESOURCE_NAME })],
+        actions: ["lambda:InvokeFunction"], // smoke tests of this stage only
+        resources: ["brief", "alert"].map((handler) => this.formatArn({
+          service: "lambda", resource: "function", resourceName: `clever-trade-${stage}-${handler}`, arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+        })),
       }));
     }
   }
