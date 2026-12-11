@@ -1,87 +1,91 @@
-# 云部署手册（AWS CDK）
+# 云部署手册（AWS CDK + GitHub Actions）
 
 设计和费用见 [docs/plans/2026-12-11-cloud-deployment-plan.md](plans/2026-12-11-cloud-deployment-plan.md)。
-**每一次部署（dev 和 prod 分开）都要先得到用户的明确批准。**
 
-区域：`eu-central-1`（法兰克福）。两个 stack：`CleverTrade-dev`、`CleverTrade-prod`，资源名分别以 `clever-trade-dev-`、`clever-trade-prod-` 开头。
+## 环境
+一个 AWS 账号（区域 `eu-central-1`），靠名字前缀和 IAM 权限隔离：
 
-## 0. 前提
-- 本机已有：AWS CLI v2、Node.js 22、Docker（用于构建 Lambda 镜像）。
-- CDK 代码在 `infra/`（TypeScript）；Lambda 代码是仓库里的 Python 包 `clever_trade/`。
-- 本地检查（不连接 AWS）：
-  ```bash
-  cd infra && npm ci && npm test          # 基础设施测试
-  cd .. && .venv/bin/python -m unittest discover -s tests
-  ```
+| 环境 | 在哪里 | 对应分支 | 部署方式 | 定时任务 |
+| --- | --- | --- | --- | --- |
+| local | 自己的电脑 | `feature/*` | — | — |
+| staging | `CleverTrade-Staging`，资源 `clever-trade-staging-*`，密钥 `/clever-trade/staging/` | `dev` | 合并到 `dev` 后自动部署，并做冒烟测试 | **关闭**（会和 prod 抢同一个免费 API 额度） |
+| prod | `CleverTrade-Prod`，资源 `clever-trade-prod-*`，密钥 `/clever-trade/prod/` | `main` | 合并到 `main` 后，**仅当仓库变量 `PROD_AUTO_DEPLOY=true` 时**自动部署；默认关闭 | 开启 |
 
-## 1. 登录 AWS（推荐 IAM Identity Center，不建长期密钥）
+`CleverTrade-CICD`：GitHub OIDC 和两个部署角色。`clever-trade-deploy-staging` 只能由 `dev` 上的 workflow 使用，`clever-trade-deploy-prod` 只能由 `main` 上的 workflow 使用。GitHub 里**不存任何 AWS 密钥**。
+
+staging 发出的邮件标题带 `[STAGING]`。
+
+## GitHub Actions
+| Workflow | 触发 | 做什么 |
+| --- | --- | --- |
+| `CI` | 每个 PR | Python 测试、CDK 测试（不连接 AWS） |
+| `Deploy staging` | push 到 `dev`（也就是 PR 合并后） | 测试 → 部署 staging → `scripts/smoke-test.sh staging` |
+| `Deploy prod` | push 到 `main` | 只有 `PROD_AUTO_DEPLOY` 为 `true` 时才运行：测试 → 部署 prod → 冒烟测试。在 `main` 上手动点 “Run workflow” 也会部署 |
+
+冒烟测试依次运行：demo、真实数据 dry run、SEC 提醒 dry run。**它们不发邮件**，SSM 里缺密钥时会失败。
+
+仓库设置（Settings → Secrets and variables → Actions）：
+- 变量 `AWS_ACCOUNT_ID`：AWS 账号 ID。
+- 变量 `PROD_AUTO_DEPLOY`：`false`（默认）或 `true`。开启 prod 自动部署：`gh variable set PROD_AUTO_DEPLOY --body true`。
+- Secret `ALARM_EMAIL`（可选）：prod 告警和预算告警的收件邮箱。不设置就不会建邮件订阅和预算告警。
+
+## 首次设置（只做一次，用管理员身份在本机运行）
 ```bash
-aws configure sso --profile clever-trade     # 按提示在浏览器登录
-aws sts get-caller-identity --profile clever-trade
-export AWS_PROFILE=clever-trade
-```
-以后登录过期了，运行 `aws sso login --profile clever-trade`。
-
-## 2. CDK bootstrap（每个账号和区域只做一次）
-```bash
+aws sso login --profile clever-trade-admin
+export AWS_PROFILE=clever-trade-admin
 cd infra && npm ci && npm run build
-npx cdk bootstrap aws://<账号 ID>/eu-central-1
+npx cdk bootstrap aws://<账号 ID>/eu-central-1        # 已完成
+npx cdk deploy CleverTrade-CICD                        # OIDC 和部署角色
+gh variable set AWS_ACCOUNT_ID --body <账号 ID>
+gh variable set PROD_AUTO_DEPLOY --body false
 ```
-它会创建一个 `CDKToolkit` stack（一个 S3 桶和一个 ECR 仓库，用来放部署文件和镜像），每月几美分。
 
-## 3. 录入密钥到 SSM（dev 和 prod 各一套）
-变量名和本地 `.env` 相同，路径为 `/clever-trade/<env>/<变量名>`。用下面的方式输入，值**不会**留在 shell 历史里，也不要贴到聊天中：
+## 录入密钥（每个环境一套）
+变量：`SEC_USER_AGENT`、`TWELVE_DATA_API_KEY`、`SMTP_USER`、`SMTP_APP_PASSWORD`、`MAIL_TO`，可选 `MAIL_FROM`、`SMTP_HOST`、`SMTP_PORT`。值和本地 `.env` 相同。
+
+**用 Console**：区域选法兰克福 → Systems Manager → Parameter Store → Create parameter：
+- Name 填 `/clever-trade/<staging|prod>/<变量名>`；
+- Tier 选 Standard，Type 选 SecureString，Data type 选 text，KMS key 用默认的 `alias/aws/ssm`；
+- 值两边不要加引号。
+
+**用命令行**（值不会显示，也不会留在命令历史里）：
 ```bash
-ENV=dev
+ENV=staging
 for NAME in SEC_USER_AGENT TWELVE_DATA_API_KEY SMTP_USER SMTP_APP_PASSWORD MAIL_TO; do
   read -rsp "$NAME: " VALUE; echo
-  aws ssm put-parameter --name "/clever-trade/$ENV/$NAME" --type SecureString --value "$VALUE" --overwrite >/dev/null
+  aws ssm put-parameter --name "/clever-trade/$ENV/$NAME" --type SecureString --value "$VALUE" --overwrite >/dev/null && echo "  saved"
 done
 unset VALUE
-```
-可选：`MAIL_FROM`、`SMTP_HOST`、`SMTP_PORT`。查看已录入的变量名（不显示值）：
-```bash
-aws ssm get-parameters-by-path --path /clever-trade/dev/ --query 'Parameters[].Name'
+aws ssm get-parameters-by-path --path "/clever-trade/$ENV/" --query 'Parameters[].Name'   # 只列名字
 ```
 
-## 4. 部署 dev（需批准）
+## 手动部署和测试（本机，管理员身份）
 ```bash
 cd infra
-npx cdk diff CleverTrade-dev -c alarm_email=<告警邮箱>
-npx cdk deploy CleverTrade-dev -c alarm_email=<告警邮箱>
+npx cdk diff CleverTrade-Staging
+npx cdk deploy CleverTrade-Staging
+cd .. && scripts/smoke-test.sh staging        # 不发信
+aws lambda invoke --function-name clever-trade-staging-brief --cli-binary-format raw-in-base64-out \
+  --payload '{}' /dev/stdout                  # 真实发一封（带 [STAGING]）
 ```
-- 告警邮箱只在命令行传入，不写进仓库。部署后 AWS 会发一封订阅确认邮件，需要点确认。
-- dev 的定时任务默认**关闭**。要临时打开：加 `-c dev_schedules=true` 再部署一次。
+日志：`aws logs tail /aws/lambda/clever-trade-staging-brief --since 1h`。
+生成的文件在该环境 S3 桶的 `reports/年/月/日/` 下。
 
-## 5. 在 dev 上测试
-```bash
-invoke() { aws lambda invoke --function-name "$1" --cli-binary-format raw-in-base64-out --payload "$2" /dev/stdout; echo; }
-invoke clever-trade-dev-brief '{"demo": true}'     # 虚构数据，不联网、不发信
-invoke clever-trade-dev-brief '{"dry_run": true}'  # 真实数据，只生成 .eml 预览，存到 S3 reports/
-invoke clever-trade-dev-alert '{"dry_run": true}'  # SEC 即时提醒预览
-invoke clever-trade-dev-brief '{}'                 # 真实发送一封（需批准）
-```
-日志：`aws logs tail /aws/lambda/clever-trade-dev-brief --since 1h`。
-生成的文件：`aws s3 ls s3://<桶名>/reports/ --recursive`（桶名见 `cdk deploy` 的输出或 S3 控制台）。
+## prod
+- 只从 `main` 部署：可以开启 `PROD_AUTO_DEPLOY` 自动部署，或者在 GitHub 上手动 Run workflow，或者本机运行 `npx cdk deploy CleverTrade-Prod -c alarm_email=<邮箱>`。
+- **第一次运行**：新的 S3 去重记录是空的，所以第一次 SEC 提醒会把最近 24 小时的 8-K 和 Form 4 都发一次。想避免，可以先复制本地记录：`aws s3 cp data/state/seen.json s3://<prod 桶名>/state/seen.json`。
 
-## 6. 部署 prod（需批准，且只从 `main` 部署）
-```bash
-git switch main && git pull
-cd infra && npm ci && npx cdk deploy CleverTrade-prod -c alarm_email=<告警邮箱>
-```
-prod 的定时任务立即生效，并创建月预算告警（USD 2；实际费用超过 80% 或预测超过 100% 时发邮件）。
-
-**第一次运行**：新的 S3 去重记录是空的，所以第一次 SEC 提醒会把最近 24 小时的 8-K 和 Form 4 都当作新文件发一次，第一封简报也会把窗口内所有条目当作新条目。想避免，可以先把本地记录复制上去：
-```bash
-aws s3 cp data/state/seen.json s3://<prod 桶名>/state/seen.json
-```
-
-## 7. 暂停、回滚、删除
+## 暂停、回滚、删除
 - **立即停止发信**：EventBridge 控制台 → Scheduler → Schedules → 选中 `clever-trade-prod-*` → Disable。
-- **回滚代码**：切到上一个版本的提交，重新 `npx cdk deploy`。
-- **删除**：`npx cdk destroy CleverTrade-dev`。S3 桶设为保留，不会被删除（去重记录和历史报告都在）；确实不要了，再到 S3 控制台手动清空并删除。
+- **停止自动部署**：`gh variable set PROD_AUTO_DEPLOY --body false`。
+- **回滚**：revert 有问题的提交并合并；或者本机切到上一个版本，再运行 `npx cdk deploy`。
+- **删除**：`npx cdk destroy CleverTrade-Staging`。S3 桶设为保留，不会被删除；确实不要了，到 S3 控制台手动清空并删除。
 
-## 告警说明
+## 费用和清理
+- 合计预计每月 €0.1–0.5。GitHub Actions 每次部署约 5 分钟，在私有仓库每月 2,000 分钟的免费额度内。
+- 每次 Python 代码变化都会往 CDK 的 ECR 仓库推一个新镜像，旧镜像不会自动删除。偶尔用 ECR 控制台删掉旧镜像，或者设一条生命周期规则，比如只保留最近 10 个。
+
+## 告警
 - `clever-trade-<env>-BriefFailed`：简报运行失败（所有来源都失败，或者邮件发不出去）。
 - `clever-trade-<env>-AlertsFailing`：SEC 提醒连续 45 分钟失败。
-- 告警只在状态变化时发邮件，不会每 5 分钟重复。
+- 告警只在状态变化时发邮件。
