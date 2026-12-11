@@ -175,22 +175,29 @@ def main():
     parser.add_argument("command", choices=("collect", "evaluate"))
     parser.add_argument("snapshot", type=Path)
     parser.add_argument("--account")
+    parser.add_argument("--summary", type=Path, help="write the sanitized report separately from diagnostic output")
     args = parser.parse_args()
+    status = 0
     try:
         if args.command == "collect":
             data = collect(args.account or "")
             with args.snapshot.open("x", encoding="utf-8") as target:
                 json.dump(data, target)
+            return 0
         else:
-            print(public_summary(json.loads(args.snapshot.read_text(encoding="utf-8"))))
+            summary = public_summary(json.loads(args.snapshot.read_text(encoding="utf-8")))
     except IncompleteAudit as exc:
-        print(f"## Staging configuration audit\n\n**Incomplete.** {exc}")
-        return 2
+        summary = f"## Staging configuration audit\n\n**Incomplete.** {exc}"
+        status = 2
     except Exception:
         # Unexpected third-party errors can contain resource identifiers or policies.
-        print("## Staging configuration audit\n\n**Incomplete.** Configuration or check output could not be verified.")
-        return 2
-    return 0
+        summary = "## Staging configuration audit\n\n**Incomplete.** Configuration or check output could not be verified."
+        status = 2
+    if args.summary:
+        args.summary.write_text(summary + "\n", encoding="utf-8")
+    else:
+        print(summary)
+    return status
 
 
 if __name__ == "__main__":

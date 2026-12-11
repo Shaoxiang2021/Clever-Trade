@@ -45,9 +45,11 @@ def run_evaluator(data):
     with tempfile.TemporaryDirectory() as folder:
         source = Path(folder) / "snapshot.json"
         source.write_text(json.dumps(data), encoding="utf-8")
+        summary = Path(folder) / "public.md"
         runner = Path(staging_audit.__file__)
-        return subprocess.run([sys.executable, str(runner), "evaluate", str(source)],
-                              capture_output=True, text=True, check=False)
+        result = subprocess.run([sys.executable, str(runner), "evaluate", str(source), "--summary", str(summary)],
+                                capture_output=True, text=True, check=False)
+        return result, summary.read_text(encoding="utf-8")
 
 
 class CollectionTests(unittest.TestCase):
@@ -82,14 +84,14 @@ class CollectionTests(unittest.TestCase):
 
 class ProwlerRulesTests(unittest.TestCase):
     def test_scope_and_absent_function_urls_are_visible_without_ids(self):
-        result = run_evaluator(collect(ACCOUNT, fixture_fetch))
+        result, summary = run_evaluator(collect(ACCOUNT, fixture_fetch))
         self.assertEqual(result.returncode, 0, (result.stdout, result.stderr))
-        self.assertIn("**Findings: 0**", result.stdout)
-        self.assertEqual(result.stdout.count("| PASS |"), 5)
-        self.assertEqual(result.stdout.count("| NOT CONFIGURED |"), 2)
+        self.assertIn("**Findings: 0**", summary)
+        self.assertEqual(summary.count("| PASS |"), 5)
+        self.assertEqual(summary.count("| NOT CONFIGURED |"), 2)
+        self.assertEqual(result.stdout, "")
         for private in (ACCOUNT, BUCKET, *FUNCTIONS):
-            self.assertNotIn(private, result.stdout)
-            self.assertNotIn(private, result.stderr)
+            self.assertNotIn(private, summary)
 
     def test_real_rules_flag_public_configuration_without_failing_the_job(self):
         data = collect(ACCOUNT, fixture_fetch)
@@ -99,26 +101,26 @@ class ProwlerRulesTests(unittest.TestCase):
         function.update(url_auth="NONE", policy={"Statement": [
             {"Effect": "Allow", "Principal": "*", "Action": "lambda:InvokeFunction", "Resource": "*"},
         ]})
-        result = run_evaluator(data)
+        result, summary = run_evaluator(data)
         self.assertEqual(result.returncode, 0, (result.stdout, result.stderr))
-        self.assertIn("**Findings: 5**", result.stdout)
-        self.assertIn("| Staging brief function | `awslambda_function_url_public` | FAIL |", result.stdout)
+        self.assertIn("**Findings: 5**", summary)
+        self.assertIn("| Staging brief function | `awslambda_function_url_public` | FAIL |", summary)
 
     def test_function_url_using_iam_auth_is_not_public(self):
         data = collect(ACCOUNT, fixture_fetch)
         data["functions"]["clever-trade-staging-brief"]["url_auth"] = "AWS_IAM"
-        result = run_evaluator(data)
+        result, summary = run_evaluator(data)
         self.assertEqual(result.returncode, 0, (result.stdout, result.stderr))
-        self.assertIn("| Staging brief function | `awslambda_function_url_public` | PASS |", result.stdout)
-        self.assertIn("**Findings: 0**", result.stdout)
+        self.assertIn("| Staging brief function | `awslambda_function_url_public` | PASS |", summary)
+        self.assertIn("**Findings: 0**", summary)
 
     def test_missing_resource_data_fails_as_incomplete(self):
         data = collect(ACCOUNT, fixture_fetch)
         data["functions"] = {}
-        result = run_evaluator(data)
+        result, summary = run_evaluator(data)
         self.assertEqual(result.returncode, 2)
-        self.assertIn("Incomplete", result.stdout)
-        self.assertNotIn("Findings: 0", result.stdout)
+        self.assertIn("Incomplete", summary)
+        self.assertNotIn("Findings: 0", summary)
 
     def test_empty_check_output_is_incomplete_even_with_valid_input(self):
         data = collect(ACCOUNT, fixture_fetch)
