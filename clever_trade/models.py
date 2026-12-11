@@ -63,6 +63,15 @@ class Quote:
 
 
 @dataclass(frozen=True)
+class DisclosureExcerpt:
+    id: str
+    url: str
+    document_id: str
+    locator: str
+    text: str
+
+
+@dataclass(frozen=True)
 class NewsItem:
     title: str
     url: str
@@ -75,6 +84,10 @@ class NewsItem:
     tags: tuple[str, ...] = ()
     previously_reported_at: datetime | None = None  # set when an earlier sent email already carried this item
     previously_reported_run: str = ""
+    event_id: str | None = None
+    excerpts: tuple[DisclosureExcerpt, ...] = ()
+    body_status: Literal["unavailable", "excerpt"] | None = None
+    body_detail: str = ""
 
     def __post_init__(self) -> None:
         require_aware(self.published_at)

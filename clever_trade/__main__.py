@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from clever_trade.config import DEFAULT_PATH, AppConfig, ConfigError, Watch, load_config, verify_sec_ciks
 from clever_trade.delivery import MailConfigError, build_message, dry_run_addresses, send_message, settings_from_env, write_eml
+from clever_trade.earnings import enrich_earnings
 from clever_trade.filings import collect_sec_filings, user_agent_from_env
 from clever_trade.localenv import load_env_file
 from clever_trade.models import MarketQuote, NewsItem, Quote, Report, SourceResult, SymbolSection
@@ -88,6 +89,7 @@ def _collect_section(watch: Watch, now: datetime, lookback_start: datetime, sec_
     filings, filing_status = ((), None)
     if watch.sec_cik is not None:
         filings, filing_status = collect_sec_filings(now, lookback_start, sec_user_agent, watch.sec_cik, watch.symbol)
+    filings, releases = enrich_earnings(filings, releases, sec_user_agent)
     return SymbolSection(
         symbol=watch.symbol, name=watch.name, primary_market=watch.primary_market,
         quote=quote, quote_status=quote_status,
