@@ -15,11 +15,11 @@ function synth(props: Omit<CleverTradeStackProps, "env">, outdir?: string) {
   return { app, template: Template.fromStack(stack) };
 }
 
-test("dev schedules are off by default; prod schedules are on", () => {
-  const dev = synth({ envName: "dev", schedulesEnabled: false }).template;
+test("staging schedules are off by default; prod schedules are on", () => {
+  const staging = synth({ envName: "staging", schedulesEnabled: false }).template;
   const prod = synth({ envName: "prod", schedulesEnabled: true }).template;
-  dev.resourceCountIs("AWS::Scheduler::Schedule", 4);
-  dev.allResourcesProperties("AWS::Scheduler::Schedule", { State: "DISABLED" });
+  staging.resourceCountIs("AWS::Scheduler::Schedule", 4);
+  staging.allResourcesProperties("AWS::Scheduler::Schedule", { State: "DISABLED" });
   prod.allResourcesProperties("AWS::Scheduler::Schedule", { State: "ENABLED", FlexibleTimeWindow: { Mode: "OFF" } });
   prod.hasResourceProperties("AWS::Scheduler::Schedule", {
     Name: "clever-trade-prod-UsBeforeOpen",
@@ -48,7 +48,7 @@ test("two image functions, no retries, no VPC, two-week logs", () => {
 });
 
 test("bucket is private, versioned and kept when the stack is deleted", () => {
-  const { template } = synth({ envName: "dev", schedulesEnabled: false });
+  const { template } = synth({ envName: "staging", schedulesEnabled: false });
   template.hasResource("AWS::S3::Bucket", {
     DeletionPolicy: "Retain",
     Properties: Match.objectLike({
@@ -59,8 +59,8 @@ test("bucket is private, versioned and kept when the stack is deleted", () => {
 });
 
 test("SSM access is limited to the stack's own environment path", () => {
-  const text = JSON.stringify(synth({ envName: "dev", schedulesEnabled: false }).template.toJSON());
-  assert.ok(text.includes("parameter/clever-trade/dev"));
+  const text = JSON.stringify(synth({ envName: "staging", schedulesEnabled: false }).template.toJSON());
+  assert.ok(text.includes("parameter/clever-trade/staging"));
   assert.equal(text.includes("parameter/clever-trade/prod"), false);
 });
 
@@ -72,13 +72,13 @@ test("budget and email subscriptions only when an alarm address is given", () =>
   const withEmail = synth({ envName: "prod", schedulesEnabled: true, monthlyBudgetUsd: 2, alarmEmail: "ops@example.test" }).template;
   withEmail.resourceCountIs("AWS::Budgets::Budget", 1);
   withEmail.resourceCountIs("AWS::SNS::Subscription", 1);
-  synth({ envName: "dev", schedulesEnabled: false, alarmEmail: "ops@example.test" }).template.resourceCountIs("AWS::Budgets::Budget", 0);
+  synth({ envName: "staging", schedulesEnabled: false, alarmEmail: "ops@example.test" }).template.resourceCountIs("AWS::Budgets::Budget", 0);
 });
 
 test("image build context holds only code and config, never .env or local data", () => {
   const outdir = fs.mkdtempSync(path.join(os.tmpdir(), "cdk-test-"));
   try {
-    synth({ envName: "dev", schedulesEnabled: false }, outdir).app.synth();
+    synth({ envName: "staging", schedulesEnabled: false }, outdir).app.synth();
     const assets = fs.readdirSync(outdir).filter((name) => name.startsWith("asset."));
     assert.equal(assets.length, 1, "both functions share one image");
     const files = fs.readdirSync(path.join(outdir, assets[0])).sort();

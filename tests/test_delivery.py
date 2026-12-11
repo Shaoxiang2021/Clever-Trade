@@ -187,5 +187,15 @@ class SendTests(unittest.TestCase):
             self.assertEqual(send_message(self.message, self.settings, self.marker).detail, "network error or timeout while sending")
 
 
+
+class SubjectPrefixTests(unittest.TestCase):
+    def test_non_production_environments_are_marked(self):
+        from clever_trade.delivery import subject_prefix
+        self.assertEqual(subject_prefix({}), "[Clever-Trade]")
+        self.assertEqual(subject_prefix({"APP_ENV": "prod"}), "[Clever-Trade]")
+        self.assertEqual(subject_prefix({"APP_ENV": "staging"}), "[Clever-Trade][STAGING]")
+        self.assertEqual(subject_prefix({"APP_ENV": "x\r\nBcc: a@b.c"}), "[Clever-Trade]")
+
+
 if __name__ == "__main__":
     unittest.main()

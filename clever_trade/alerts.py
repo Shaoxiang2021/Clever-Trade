@@ -19,7 +19,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from clever_trade.config import AppConfig
-from clever_trade.delivery import BERLIN, SUBJECT_PREFIX, valid_address
+from clever_trade.delivery import BERLIN, subject_prefix, valid_address
 from clever_trade.filings import collect_sec_filings
 from clever_trade.models import NewsItem, SourceResult
 from clever_trade.sources import Fetch, http_get
@@ -61,7 +61,7 @@ def subject_for_alert(batch: AlertBatch) -> str:
     """Symbols come from the config and forms from the whitelist; no feed text reaches the header."""
     counts = Counter((item.subject, item.tags[0]) for item in batch.items)
     parts = [f"{symbol} {form}" + (f" ×{count}" if count > 1 else "") for (symbol, form), count in sorted(counts.items())]
-    return f"{SUBJECT_PREFIX} SEC 即时提醒 · " + " · ".join(parts)
+    return f"{subject_prefix()} SEC 即时提醒 · " + " · ".join(parts)
 
 
 def _when(value: datetime) -> str:

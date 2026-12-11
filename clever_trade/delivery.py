@@ -24,6 +24,12 @@ from clever_trade.models import Report
 
 BERLIN = ZoneInfo("Europe/Berlin")
 SUBJECT_PREFIX = "[Clever-Trade]"
+
+
+def subject_prefix(environ: Mapping[str, str] = os.environ) -> str:
+    """Non-production cloud environments are marked so test mail is never mistaken for prod."""
+    stage = environ.get("APP_ENV", "")
+    return f"{SUBJECT_PREFIX}[{stage.upper()}]" if stage and stage != "prod" and stage.isalnum() else SUBJECT_PREFIX
 _SHORT_LABELS = {
     "xetra_after_open": "Xetra 开盘后",
     "us_before_open": "美股开盘前",
@@ -48,7 +54,7 @@ def subject_for(report: Report) -> str:
     filings = sum(len(fresh(section.filings)) for section in report.sections)
     releases = sum(len(fresh(section.releases)) for section in report.sections)
     relevant = sum("possibly relevant" in item.tags for item in fresh(report.regulatory))
-    parts = [f"{SUBJECT_PREFIX}{'（演示）' if report.demo else ''} {label} {day}",
+    parts = [f"{subject_prefix()}{'（演示）' if report.demo else ''} {label} {day}",
              f"新公告 {releases}", f"新 SEC {filings}", f"新监管可能相关 {relevant}"]
     if any(source.status == "error" for source in report.sources):
         parts.append("⚠ 部分来源失败")

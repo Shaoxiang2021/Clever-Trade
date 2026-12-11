@@ -16,7 +16,7 @@ import {
 import { Construct } from "constructs";
 
 export interface CleverTradeStackProps extends StackProps {
-  envName: "dev" | "prod";
+  envName: "staging" | "prod";
   schedulesEnabled: boolean;
   alarmEmail?: string;
   monthlyBudgetUsd?: number;
