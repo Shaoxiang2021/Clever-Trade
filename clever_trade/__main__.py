@@ -13,7 +13,7 @@ from clever_trade.config import DEFAULT_PATH, AppConfig, ConfigError, Watch, loa
 from clever_trade.delivery import MailConfigError, build_message, dry_run_addresses, send_message, settings_from_env, write_eml
 from clever_trade.filings import collect_sec_filings, user_agent_from_env
 from clever_trade.localenv import load_env_file
-from clever_trade.models import NewsItem, Quote, Report, SourceResult, SymbolSection
+from clever_trade.models import MarketQuote, NewsItem, Quote, Report, SourceResult, SymbolSection
 from clever_trade.regulatory import collect_bis_documents
 from clever_trade.reporting import render_evidence_json, render_html, render_markdown
 from clever_trade.schedule import BERLIN, CHECKPOINT_LABELS, auto_lookback_start, plan_checkpoints, resolve_checkpoint
@@ -46,6 +46,7 @@ def fixture_report() -> Report:
             "FICTIONAL FIXTURE", now - timedelta(hours=3), now, "filing_metadata", "sec_filing", "DEMO", ("8-K", "8-K 8.01"),
         ),),
         filing_status=fixture,
+        benchmark="DEMOIDX",
     )
     second = SymbolSection(
         symbol="DEMOX", name="Fictional Xetra AG", primary_market="XETR",
@@ -62,6 +63,14 @@ def fixture_report() -> Report:
         ),),
         regulatory_statuses=(fixture,),
         demo=True,
+        market=(MarketQuote("DEMOIDX", "虚构指数（DEMOIDX）", Quote(
+            symbol="DEMOIDX", venue="FICTIONAL TEST VENUE", currency="USD", session="open",
+            source="FICTIONAL FIXTURE", source_url="https://example.invalid/fixture-index",
+            last_update=now - timedelta(minutes=1), fetched_at=now,
+            price=Decimal("201.00"), previous_close=Decimal("200.00"), open=Decimal("200.50"),
+            day_high=None, day_low=None, week52_low=None, week52_high=None, volume=None,
+            volume_scope="FICTIONAL TEST DATA",
+        ), fixture),),
     )
 
 
@@ -84,7 +93,7 @@ def _collect_section(watch: Watch, now: datetime, lookback_start: datetime, sec_
         quote=quote, quote_status=quote_status,
         releases=tuple(sorted(releases, key=lambda item: item.published_at, reverse=True)),
         release_statuses=tuple(release_statuses),
-        filings=filings, filing_status=filing_status,
+        filings=filings, filing_status=filing_status, benchmark=watch.benchmark,
     )
 
 
@@ -104,6 +113,10 @@ def live_report(
         lookback_start, basis = now - timedelta(hours=lookback), f"固定回看 {lookback} 小时"
     sec_user_agent = user_agent_from_env()
     quote_key = os.environ.get("TWELVE_DATA_API_KEY")
+    market = tuple(
+        MarketQuote(item.symbol, item.name, *collect_twelve_data_quote(now, quote_key, symbol=item.symbol))
+        for item in config.benchmarks
+    )
     sections = tuple(_collect_section(watch, now, lookback_start, sec_user_agent, quote_key) for watch in config.watch)
     regulatory: list[NewsItem] = []
     regulatory_statuses = []
@@ -117,6 +130,7 @@ def live_report(
     return Report(
         generated_at=now, lookback_start=lookback_start, lookback_basis=basis, sections=sections,
         regulatory=tuple(regulatory), regulatory_statuses=tuple(regulatory_statuses), checkpoint=checkpoint,
+        market=market,
     )
 
 

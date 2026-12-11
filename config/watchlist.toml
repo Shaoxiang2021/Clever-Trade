@@ -13,6 +13,7 @@ lookback = "auto"                # "auto" = 回看到上一交易日收盘；也
 # quote_symbol：免费行情源使用的代码；没有可用免费行情时不填
 # feeds：公司官方新闻 RSS/Atom；link_prefix 限制只接受该前缀的链接
 # keywords：用于在监管文件中标出“可能相关”
+# benchmark：对比基准，必须是下方 [market] 里的代码；报告会显示“相对基准”的强弱
 
 [[watch]]
 symbol = "NVDA"
@@ -20,6 +21,7 @@ name = "NVIDIA"
 primary_market = "XNAS"
 sec_cik = 1045810
 quote_symbol = "NVDA"
+benchmark = "SMH"
 keywords = ["NVIDIA"]
 feeds = [
   { url = "https://nvidianews.nvidia.com/cats/press_release.xml", publisher = "NVIDIA Newsroom", link_prefix = "https://nvidianews.nvidia.com/" },
@@ -31,6 +33,7 @@ name = "Tesla"
 primary_market = "XNAS"
 sec_cik = 1318605
 quote_symbol = "TSLA"
+benchmark = "QQQ"
 keywords = ["Tesla"]
 # 2026-12-09 未找到可用的官方 RSS；重大事件以 SEC 8-K 为准
 
@@ -40,6 +43,7 @@ name = "Apple"
 primary_market = "XNAS"
 sec_cik = 320193
 quote_symbol = "AAPL"
+benchmark = "QQQ"
 keywords = ["Apple"]
 feeds = [
   { url = "https://www.apple.com/newsroom/rss-feed.rss", publisher = "Apple Newsroom", link_prefix = "https://www.apple.com/newsroom/" },
@@ -51,6 +55,7 @@ name = "Anthropic"
 primary_market = "XNAS"
 sec_cik = 2130357
 quote_symbol = "ANT"
+benchmark = "QQQ"
 keywords = ["Anthropic"]
 # 2026-11 上市；2026-12-09 未找到可用的官方 RSS；重大事件以 SEC 8-K 为准
 
@@ -62,6 +67,17 @@ keywords = ["Siemens"]
 # 不在 SEC 申报；本版没有免费德国行情源。法定 Ad-hoc 公告来源（如 EQS）待后续调研。
 feeds = [
   { url = "https://press.siemens.com/global/en/rss.xml", publisher = "Siemens Press", link_prefix = "https://press.siemens.com/global/en/" },
+]
+
+# ---- 大盘与板块参照 ----------------------------------------------------------
+# 用 ETF 作为指数和板块的参照（免费行情源支持）。每次运行的行情请求
+# = 有 quote_symbol 的股票数 + 这里的数量，不能超过免费版每分钟 8 次。
+
+[market]
+benchmarks = [
+  { symbol = "QQQ", name = "纳斯达克 100（QQQ）" },
+  { symbol = "SPY", name = "标普 500（SPY）" },
+  { symbol = "SMH", name = "半导体（SMH）" },
 ]
 
 # ---- 监管来源 ----------------------------------------------------------------

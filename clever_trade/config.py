@@ -20,6 +20,7 @@ from clever_trade.sources import Fetch, http_get
 DEFAULT_PATH = Path(__file__).resolve().parent.parent / "config" / "watchlist.toml"
 MARKETS = ("XNAS", "XNYS", "XETR")
 SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
+QUOTE_REQUESTS_PER_MINUTE = 8  # Twelve Data free Basic limit
 
 _SYMBOL = re.compile(r"^[A-Z][A-Z0-9.]{0,9}$")
 _AGENCY = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -45,6 +46,13 @@ class Watch:
     quote_symbol: str | None
     keywords: tuple[str, ...]
     feeds: tuple[Feed, ...]
+    benchmark: str | None = None
+
+
+@dataclass(frozen=True)
+class Benchmark:
+    symbol: str
+    name: str
 
 
 @dataclass(frozen=True)
@@ -60,6 +68,7 @@ class AppConfig:
     max_primary: int
     watch: tuple[Watch, ...]
     regulators: tuple[Regulator, ...]
+    benchmarks: tuple[Benchmark, ...] = ()
 
     def symbol_keywords(self) -> dict[str, tuple[str, ...]]:
         return {item.symbol: item.keywords for item in self.watch}
@@ -121,7 +130,7 @@ def _watch(value: object, where: str) -> Watch:
     table = _table(
         value, where,
         {"symbol", "name", "primary_market", "keywords"},
-        {"sec_cik", "quote_symbol", "feeds"},
+        {"sec_cik", "quote_symbol", "feeds", "benchmark"},
     )
     symbol = _text(table["symbol"], f"{where}.symbol", 10)
     if not _SYMBOL.match(symbol):
@@ -132,6 +141,9 @@ def _watch(value: object, where: str) -> Watch:
     quote_symbol = table.get("quote_symbol")
     if quote_symbol is not None and not _SYMBOL.match(_text(quote_symbol, f"{where}.quote_symbol", 10)):
         raise ConfigError(f"{where}.quote_symbol: must be an upper-case ticker")
+    benchmark = table.get("benchmark")
+    if benchmark is not None and not _SYMBOL.match(_text(benchmark, f"{where}.benchmark", 10)):
+        raise ConfigError(f"{where}.benchmark: must be an upper-case ticker")
     feeds = table.get("feeds", [])
     if not isinstance(feeds, list):
         raise ConfigError(f"{where}.feeds: must be a list")
@@ -143,11 +155,29 @@ def _watch(value: object, where: str) -> Watch:
         quote_symbol=quote_symbol,
         keywords=_keywords(table["keywords"], f"{where}.keywords"),
         feeds=tuple(_feed(feed, f"{where}.feeds[{index}]") for index, feed in enumerate(feeds)),
+        benchmark=benchmark,
     )
 
 
+def _benchmarks(value: object) -> tuple[Benchmark, ...]:
+    table = _table(value, "market", {"benchmarks"}, set())
+    if not isinstance(table["benchmarks"], list):
+        raise ConfigError("market.benchmarks: must be a list")
+    found = []
+    for index, entry in enumerate(table["benchmarks"]):
+        where = f"market.benchmarks[{index}]"
+        item = _table(entry, where, {"symbol", "name"}, set())
+        symbol = _text(item["symbol"], f"{where}.symbol", 10)
+        if not _SYMBOL.match(symbol):
+            raise ConfigError(f"{where}.symbol: must be an upper-case ticker")
+        found.append(Benchmark(symbol, _text(item["name"], f"{where}.name", 80)))
+    if len({item.symbol for item in found}) != len(found):
+        raise ConfigError("market.benchmarks: duplicate symbol")
+    return tuple(found)
+
+
 def parse_config(data: Mapping[str, object]) -> AppConfig:
-    root = _table(data, "config", {"version", "max_primary", "defaults", "watch"}, {"regulators"})
+    root = _table(data, "config", {"version", "max_primary", "defaults", "watch"}, {"regulators", "market"})
     if root["version"] != 1:
         raise ConfigError("config.version: only version 1 is supported")
     max_primary = _int(root["max_primary"], "config.max_primary", 1, 50)
@@ -174,7 +204,18 @@ def parse_config(data: Mapping[str, object]) -> AppConfig:
         if not _AGENCY.match(agency):
             raise ConfigError(f"regulators.{name}.agency: must be a Federal Register agency slug")
         regulators.append(Regulator(name, agency, _keywords(table["keywords"], f"regulators.{name}.keywords")))
-    return AppConfig(lookback, max_primary, watch, tuple(regulators))
+    benchmarks = _benchmarks(root["market"]) if "market" in root else ()
+    known = {item.symbol for item in benchmarks}
+    for item in watch:
+        if item.benchmark is not None and item.benchmark not in known:
+            raise ConfigError(f"watch {item.symbol}: benchmark {item.benchmark} is not listed in [market] benchmarks")
+    requests = sum(item.quote_symbol is not None for item in watch) + len(benchmarks)
+    if requests > QUOTE_REQUESTS_PER_MINUTE:
+        raise ConfigError(
+            f"{requests} quote requests per run exceed the free limit of {QUOTE_REQUESTS_PER_MINUTE} per minute; "
+            "remove some quote_symbol or benchmarks"
+        )
+    return AppConfig(lookback, max_primary, watch, tuple(regulators), benchmarks)
 
 
 def load_config(path: Path = DEFAULT_PATH) -> AppConfig:

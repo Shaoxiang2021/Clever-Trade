@@ -130,11 +130,22 @@ class SymbolSection:
     release_statuses: tuple[SourceResult, ...]  # empty: no official feed configured
     filings: tuple[NewsItem, ...]
     filing_status: SourceResult | None  # None: company does not file with the SEC
+    benchmark: str | None = None  # symbol of a MarketQuote to compare against
 
     @property
     def sources(self) -> tuple[SourceResult, ...]:
         extra = (self.filing_status,) if self.filing_status else ()
         return (self.quote_status,) + self.release_statuses + extra
+
+
+@dataclass(frozen=True)
+class MarketQuote:
+    """Index or sector reference (an ETF) used for relative strength."""
+
+    symbol: str
+    name: str
+    quote: Quote | None
+    status: SourceResult
 
 
 @dataclass(frozen=True)
@@ -148,6 +159,7 @@ class Report:
     demo: bool = False
     checkpoint: Checkpoint | None = None
     dedup_note: str = ""  # non-empty when earlier-report memory was unavailable
+    market: tuple[MarketQuote, ...] = ()
 
     def __post_init__(self) -> None:
         require_aware(self.generated_at)
@@ -160,4 +172,5 @@ class Report:
 
     @property
     def sources(self) -> tuple[SourceResult, ...]:
-        return tuple(source for section in self.sections for source in section.sources) + self.regulatory_statuses
+        market = tuple(item.status for item in self.market)
+        return market + tuple(source for section in self.sections for source in section.sources) + self.regulatory_statuses
