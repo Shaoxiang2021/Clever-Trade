@@ -74,11 +74,11 @@ chmod 600 .env
 | 来源 | 内容 | 说明 |
 | --- | --- | --- |
 | 公司官方 RSS/Atom | 新闻稿标题、时间、链接 | 只接受配置中 `link_prefix` 下的链接。Apple 的 Atom 只有更新时间，报告会注明首次发布可能更早。TSLA、ANT 在 2026-12-09 未找到可用的官方 RSS，以 SEC 8-K 为准 |
-| [SEC EDGAR](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) | 白名单内的表单：8-K、10-Q、10-K、NT 10-Q/10-K、3、4、144、S-3、424B*、13D/13G | 只用元数据，不读正文。8-K 事项编号按固定表翻译成中文（如 2.02 财报、5.02 高管变动） |
-| [Federal Register](https://www.federalregister.gov/developers/documentation/api/v1) | BIS 发布的全部文件 | 按发布日期（仅精确到日）。区分正式规则、拟议规则和通知；不删除任何文件，只把命中关键词或提及关注公司的标为“⚑ 可能相关” |
+| [SEC EDGAR](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) | 白名单内的文件元数据，包括 8-K、10-Q、10-K 和 Form 4 | 适用的 NVIDIA 财报进一步核查 SEC 附件，原文节选、同财季营收对照和 Company Facts 核对结果写入 JSON |
+| [Federal Register](https://www.federalregister.gov/developers/documentation/api/v1) | BIS 发布的文件及可得摘要 | 保留日期精度、文件编号和明确提供的生效日期。关键词命中只作为相关性线索 |
 | Twelve Data（可选） | 最新成交、昨收、开盘、日内和 52 周区间；大盘与板块 ETF | 见下文；SIE 没有免费德国行情源 |
 
-SEC 要求请求头声明联系人，填在下一节的本地 `.env` 里即可；未设置时 SEC 部分会标为“不可用”。该值只用于 HTTP 请求头，不会写入报告、证据包或来源状态。SEC 的访问频率上限是每秒 10 次，本程序每次运行每家公司只请求一次。
+SEC 要求请求头声明联系人，可在本地 `.env` 中设置。该值只用于 HTTP 请求头。除常规提交记录外，遇到适用的 NVIDIA 财报还会读取数量有限的当前和历史附件及 Company Facts 数据。
 
 SIE（西门子）的普通新闻稿从 RSS 采集。法定 Ad-hoc 披露在报告中标为待人工核查，并附官方入口。本地核验确认西门子页面使用 EQS 数据，但尚未核实该来源允许自动采集后交给 AI 分析。[西门子法定披露](https://www.siemens.com/de-de/company/investor-relations/ad-hoc-releases/) · [西门子使用条款](https://www.siemens.com/de-de/terms-of-use/) · [EQS News 使用条款入口](https://www.eqs-news.com/termsandconditions/)
 
