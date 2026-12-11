@@ -2,7 +2,11 @@ import { ArnFormat, Duration, Stack, StackProps, Tags, aws_iam as iam } from "aw
 import { Construct } from "constructs";
 
 export interface CicdStackProps extends StackProps {
-  /** owner/name of the GitHub repository allowed to deploy */
+  /**
+   * The repository as GitHub writes it in the OIDC subject claim. This repository's tokens use
+   * immutable IDs, "owner@ownerId/name@repoId" (seen in CloudTrail), so a renamed or re-created
+   * account or repository with the same name cannot assume the roles.
+   */
   repo: string;
 }
 

@@ -28,4 +28,5 @@ new CleverTradeStack(app, "CleverTrade-Prod", {
   alarmEmail,
   monthlyBudgetUsd: 2,
 });
-new CicdStack(app, "CleverTrade-CICD", { env, repo: "Shaoxiang2021/Clever-Trade" });
+// GitHub IDs: owner 88537773, repository 1490348493 (gh api repos/Shaoxiang2021/Clever-Trade).
+new CicdStack(app, "CleverTrade-CICD", { env, repo: "Shaoxiang2021@88537773/Clever-Trade@1490348493" });
