@@ -18,7 +18,7 @@
 | [#3](https://github.com/Shaoxiang2021/Clever-Trade/pull/3) Codex handoff refresh | Merged by Claude with user approval using a normal merge | Renamed the old handoff to kickoff, added Codex progress handoff, and recorded decisions R7 and R9 |
 | [#4](https://github.com/Shaoxiang2021/Clever-Trade/pull/4) Multi-stock consolidated brief and official sources | Merged by Claude with user approval using a normal merge; merge commit `3c2a69e` | Added the collectors, configuration, and consolidated report |
 
-PR #4 retained incremental commits without squashing, including the `NewsItem` evidence fields, SEC EDGAR and Federal Register collectors, strict watchlist validation and CIK checks, generic RSS/Atom collection, `lookback = "auto"`, consolidated reporting, local `.env` loading, and the decision-table updates. The calendar from PR #2 and handoff from PR #3 were merged without conflicts.
+PR #4 retained incremental commits without squashing, including the `NewsItem` evidence fields, SEC EDGAR and Federal Register collectors, strict watchlist validation and CIK checks, generic RSS/Atom collection, `lookback = "auto"`, consolidated reporting, local `.env` loading, and the decision-table updates. The calendar from PR #2 merged cleanly in `9cb4a7f`. The PR #3 handoff merge (`e994819`) resolved a decision-table conflict by keeping Codex's R7 and R9 updates and the feature branch's R10–R14 entries.
 
 Merged feature branches were deleted locally and remotely after verifying that each had reached `dev`. `main` remained at `548ede1` with governance documents only; no `dev` → `main` merge existed.
 
