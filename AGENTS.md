@@ -1,6 +1,6 @@
 # Clever-Trade agent instructions
 
-These rules apply to Codex and any other coding agent working in this repository. Communicate with the user in Chinese unless they request another language.
+These rules apply to Codex and any other coding agent working in this repository. Communicate with the user in Chinese. Keep project documentation and code-level explanations in English; keep reports, email briefs, and user-facing tool output in Chinese unless the user requests otherwise.
 
 ## Project context
 
