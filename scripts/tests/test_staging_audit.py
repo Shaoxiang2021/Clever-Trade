@@ -43,12 +43,12 @@ def fixture_fetch(service, operation, *args, **kwargs):
 
 def run_evaluator(data):
     with tempfile.TemporaryDirectory() as folder:
-        source = Path(folder) / "snapshot.json"
-        source.write_text(json.dumps(data), encoding="utf-8")
         summary = Path(folder) / "public.md"
         runner = Path(staging_audit.__file__)
-        result = subprocess.run([sys.executable, str(runner), "evaluate", str(source), "--summary", str(summary)],
-                                capture_output=True, text=True, check=False)
+        result = subprocess.run(
+            [sys.executable, str(runner), "evaluate", "/dev/stdin", "--summary", str(summary)],
+            input=json.dumps(data), capture_output=True, text=True, check=False,
+        )
         return result, summary.read_text(encoding="utf-8")
 
 
