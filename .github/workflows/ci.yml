@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   test:
+    name: Python and CDK tests
     runs-on: ubuntu-latest
     steps:
       # actions/checkout initialises a SHA-1 repository; this repository uses SHA-256 object IDs.

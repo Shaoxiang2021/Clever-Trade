@@ -15,6 +15,7 @@ permissions:
 
 jobs:
   test:
+    name: Pre-deploy checks
     uses: ./.github/workflows/ci.yml
 
   security:
