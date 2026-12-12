@@ -27,6 +27,19 @@ BLOCK_FIELDS = {
     "BlockPublicPolicy": "block_public_policy",
     "RestrictPublicBuckets": "restrict_public_buckets",
 }
+AWS_FAILURE_REASONS = {
+    "AccessDenied": "access denied",
+    "AccessDeniedException": "access denied",
+    "Forbidden": "access denied",
+    "UnauthorizedOperation": "access denied",
+    "ExpiredToken": "credentials unavailable or expired",
+    "ExpiredTokenException": "credentials unavailable or expired",
+    "InvalidClientTokenId": "credentials unavailable or expired",
+    "UnrecognizedClientException": "credentials unavailable or expired",
+    "Throttling": "request throttled",
+    "ThrottlingException": "request throttled",
+    "TooManyRequestsException": "request throttled",
+}
 
 
 class IncompleteAudit(RuntimeError):
@@ -35,15 +48,26 @@ class IncompleteAudit(RuntimeError):
 
 def aws(service, operation, *args, absent_code=None):
     command = ["aws", "--region", REGION, "--output", "json", "--no-cli-pager", service, operation, *args]
+    operation_name = f"AWS {service} {operation}"
     # Call a fixed executable and operation with structured, scoped arguments.
-    result = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)  # nosec B603
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)  # nosec B603
+    except subprocess.TimeoutExpired:
+        raise IncompleteAudit(f"{operation_name} timed out") from None
+    except OSError:
+        raise IncompleteAudit(f"{operation_name} could not start the AWS CLI") from None
     if result.returncode:
         # Keep raw AWS responses out of logs for the public repository.
-        code = re.search(r"^An error occurred \(([A-Za-z0-9]+)\)", result.stderr.strip())
-        if absent_code and code and code[1] == absent_code:
+        match = re.search(r"^An error occurred \(([A-Za-z0-9]+)\)", result.stderr, re.MULTILINE)
+        code = match[1] if match else None
+        if absent_code and code == absent_code:
             return None
-        raise IncompleteAudit(f"AWS {service} {operation} could not be verified")
-    return json.loads(result.stdout) if result.stdout.strip() else {}
+        reason = AWS_FAILURE_REASONS.get(code, "request could not be verified")
+        raise IncompleteAudit(f"{operation_name}: {reason}")
+    try:
+        return json.loads(result.stdout) if result.stdout.strip() else {}
+    except ValueError:
+        raise IncompleteAudit(f"{operation_name} returned invalid JSON") from None
 
 
 def collect(expected_account, fetch=aws):
@@ -191,7 +215,8 @@ def main():
         status = 2
     except Exception:
         # Unexpected third-party errors can contain resource identifiers or policies.
-        summary = "## Staging configuration audit\n\n**Incomplete.** Configuration or check output could not be verified."
+        stage = "AWS configuration collection" if args.command == "collect" else "Prowler rule evaluation"
+        summary = f"## Staging configuration audit\n\n**Incomplete.** {stage} returned unexpected data."
         status = 2
     if args.summary:
         args.summary.write_text(summary + "\n", encoding="utf-8")

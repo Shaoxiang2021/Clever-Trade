@@ -24,7 +24,7 @@ After the `dev` deployment and smoke test succeed, `Audit staging with Prowler` 
 GitHub uses the separate `clever-trade-audit-staging` OIDC role. The collector reads expected resources from the staging stack and sends configuration-read requests only for those resources. Pinned upstream Prowler rules evaluate the configuration in a network-disabled container; the container needs no AWS credentials.
 
 - **Findings:** the GitHub Actions summary keeps the corresponding check result. Deployment is retained and the scan currently runs in report-only mode.
-- **Insufficient permissions, missing configuration, or missing results:** the scan job fails and marks the audit incomplete. A function that exists without a function URL is shown as `NOT CONFIGURED`.
+- **Insufficient permissions, missing configuration, or missing results:** the scan job fails and marks the audit incomplete. The failed step log and job summary show the stage and a sanitized reason. A function that exists without a function URL is shown as `NOT CONFIGURED`.
 - Public-repository Actions summaries contain only fixed resource labels, check names, and statuses. Configuration snapshots stay in the runner's temporary directory and are removed when the job exits.
 
 Run `scripts/check.sh prowler` to execute offline Docker fixtures covering a normal configuration, public access, insufficient permissions, and an empty report. See the [deployment guide](deployment.md) for the role setup required before use.
