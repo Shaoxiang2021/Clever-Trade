@@ -1,29 +1,62 @@
-# 披露证据包本地验收
+# Local disclosure evidence review
 
-验收分支为 `feature/disclosure-evidence-preview`。以 `dev` 上的方案为起点，汇入单独的功能分支。此处保留待审变更的复现步骤和覆盖边界。
+The `feature/disclosure-evidence` branch brings together the changes exercised on
+`feature/disclosure-evidence-preview`. The user-facing briefs, emails, and ChatGPT
+prompt are in Chinese. Source excerpts retain their original wording.
 
-| 分支 | 验收内容 |
+| Area | Coverage |
 | --- | --- |
-| `feature/sec-earnings-evidence` | 从 NVIDIA 财报 8-K 的附件索引找到 99.1，保存证据编号、原文节选和定位。完全匹配的官方新闻稿与 SEC 文件共用事件编号。附件不可用时仍保留申报元数据。 |
-| `feature/sec-guidance-comparisons` | 对同一目标财季比较实际营收或指引，保留前次出处。在信息截止点之前已有接受时间的 10-Q/K，才可用于 Company Facts 核对。 |
-| `feature/disclosure-timing-and-bis` | 区分 SEC 接收时间、只精确到日的发布日期、修订、已发送时间和可追溯的首次观测。BIS 的官方摘要、文件编号和可得生效日进入 JSON。 |
-| `feature/siemens-adhoc-coverage` | 在 JSON 和报告中显示西门子法定 Ad-hoc 披露的官方入口与人工核查状态。直接自动采集所需的使用权限尚未验证。 |
-| `feature/concise-brief-prompt` | 附带提示词要求先看整份关注清单，优先报告一件，最多三件，并为关键结论附原文入口。 |
+| NVIDIA earnings | Supported 8-K Exhibit 99.1 releases contribute cited excerpts. An exact match from the issuer's feed can share the SEC event ID. The filing metadata remains available if an exhibit is unavailable. |
+| Same-quarter revenue | Reported revenue and guidance use a prior disclosure for the same fiscal quarter when available. The Company Facts check uses 10-Q/K filings with SEC acceptance times at or before the cutoff. |
+| Disclosure timing and BIS | The evidence pack distinguishes SEC acceptance timestamps, day-precision publication dates, amendments, prior delivery, and recorded first observation. BIS entries include the official abstract, document number, and stated effective date when available. |
+| Siemens statutory filings | The brief and JSON link to the [official disclosure page](https://www.siemens.com/de-de/company/investor-relations/ad-hoc-releases/) for manual review. Permission for automated collection and analysis has not been verified. See the [Siemens terms](https://www.siemens.com/de-de/terms-of-use/) and [EQS News terms](https://www.eqs-news.com/termsandconditions/). |
+| ChatGPT prompt | The prompt reads across the watchlist, leads with the main disclosure, and covers up to three material events with source links. This change overlaps with [PR #30](https://github.com/Shaoxiang2021/Clever-Trade/pull/30). |
 
-首次观测时间来自有记录的成功发信轮次，历史未保存的时间继续留空。本地预览使用模拟截止时间，展示窗口限定在已采集的历史材料。NVIDIA 营收解析仅覆盖支持的英文季度财报格式，无法可靠识别的指标或历史参照留空。
+First observation comes from retained records of successful email delivery. Older
+observations without recorded timestamps remain unknown. The NVIDIA parser covers
+supported English-language earnings release formats and leaves unavailable
+comparisons blank.
 
-## 在本地复现
+## Replay from local source captures
 
 ```bash
-scripts/check.sh
-MAIL_FROM=preview@example.invalid MAIL_TO=preview@example.invalid \
-  .venv/bin/python -m experiments.disclosure_preview
+scripts/check.sh test
+.venv/bin/python -m experiments.disclosure_preview
 ```
 
-预览输出位于 `reports/disclosure-evidence-preview/`。该目录下的 `samples/` 存放这次验收使用的公开 SEC 和 Federal Register 响应。重放使用这些素材，生成 Markdown、JSON 和 EML。样本和输出均为本地文件。
+Place the saved public SEC and Federal Register responses under
+`reports/disclosure-evidence-preview/samples/` before running the replay. The
+[replay module](../../experiments/disclosure_preview.py) lists the expected
+filenames. It reads those captures without network access and writes Markdown,
+JSON, and email previews to `reports/disclosure-evidence-preview/`. You can pass
+`--output-dir` to use another directory containing `samples/`. Captures and
+generated files stay outside Git.
 
-## 手动查看
+## Review results
 
-1. 用 `nvda-2024-08-28.json` 和同名 Markdown 末尾的提示词试一次 ChatGPT。重点看是否简明地指出 FY2025 Q2 实际营收相对公司指引上限的变化，以及能否点到两份原文。预览截止于 21:00 UTC，随后 21:05:08 UTC 才被 SEC 接收的 10-Q 不参与结构化核对。
-2. 打开 `bis-2024-12-04.json`，核对监管公告只用发布日期，摘要带原文链接，且 SIE 仍显示官方入口待人工核查。
-3. 报告或证据包有问题时，记下具体输出和证据编号，按对应功能分支定位。是否纳入 `dev` 由本地验收后决定。
+### NVIDIA, August 28, 2024
+
+The user ran the report prompt with `nvda-2024-08-28.json` and supplied the
+resulting Chinese brief. It led with FY2025 Q2 actual revenue of USD 30.04 billion,
+7.29% above the company's prior guidance midpoint and USD 1.48 billion above the
+upper bound. The Q3 outlook was reported separately at USD 32.5 billion ±2%, with
+an implied 8.19% sequential increase at the midpoint. The brief identified the lack
+of consensus estimates, historical quotes, and full disclosure coverage. All three
+evidence IDs resolved to the supplied excerpts.
+
+| Evidence ID | Location |
+| --- | --- |
+| `000104581024000262:actual` | [Q2 FY2025 earnings release, GAAP revenue row](https://www.sec.gov/Archives/edgar/data/1045810/000104581024000262/q2fy25pr.htm) |
+| `000104581024000262:outlook` | [Q2 FY2025 earnings release, Q3 outlook](https://www.sec.gov/Archives/edgar/data/1045810/000104581024000262/q2fy25pr.htm) |
+| `000104581024000113:outlook` | [Q1 FY2025 earnings release, Q2 outlook](https://www.sec.gov/Archives/edgar/data/1045810/000104581024000113/q1fy25pr.htm) |
+
+The simulated cutoff was 21:00 UTC (23:00 CEST). The saved SEC records put the
+8-K acceptance at 20:21:16 UTC and the 10-Q acceptance at 21:05:08 UTC. The 8-K
+exhibit supports the revenue comparison. The Company Facts check remains
+unavailable at that cutoff. This review covers one historical report.
+
+### BIS and Siemens, December 4, 2024
+
+The offline replay preserved the Federal Register publication date at day
+precision and included the original English abstract and source URL. Siemens
+statutory filings remained marked as requiring manual review.
