@@ -16,6 +16,7 @@ lookback = "auto"
 # feeds: official company RSS/Atom feeds; link_prefix accepts links only under that prefix.
 # keywords: used to mark potentially relevant regulatory documents.
 # benchmark: comparison benchmark, which must be listed in [market]; reports show relative strength.
+# manual_disclosure_url: official disclosure page for manual review.
 
 [[watch]]
 symbol = "NVDA"
@@ -76,7 +77,8 @@ symbol = "SIE"
 name = "Siemens"
 primary_market = "XETR"
 keywords = ["Siemens"]
-# Does not file with the SEC; this version has no free German quote source. Statutory ad-hoc sources such as EQS require further research.
+# No SEC filings or free German quotes are configured for Siemens.
+manual_disclosure_url = "https://www.siemens.com/de-de/company/investor-relations/ad-hoc-releases/"
 feeds = [
   { url = "https://press.siemens.com/global/en/rss.xml", publisher = "Siemens Press", link_prefix = "https://press.siemens.com/global/en/" },
 ]

@@ -114,7 +114,10 @@ def collect_feed(
             if not lookback_start <= stamp <= now:
                 continue
             tags = ("feed updated time; first publication may be earlier",) if is_update_time else ()
-            found[link] = NewsItem(title, link, publisher, stamp, now, "publisher_claim", "company_release", subject, tags)
+            found[link] = NewsItem(
+                title, link, publisher, stamp, now, "publisher_claim", "company_release", subject, tags,
+                publication_time_kind="feed_updated" if is_update_time else "published",
+            )
         news = tuple(sorted(found.values(), key=lambda entry: entry.published_at, reverse=True))
         return news, SourceResult(source, "ok", f"checked; {len(news)} item(s) in window", now)
     except (ValueError, TypeError, SafeET.ParseError, OSError, TimeoutError) as exc:

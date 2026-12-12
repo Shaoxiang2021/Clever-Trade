@@ -1,6 +1,7 @@
 import json
 import re
 import unittest
+from html import escape
 
 from clever_trade.__main__ import fixture_report
 from clever_trade.reporting import CHATGPT_PROMPT, render_evidence_json, render_html, render_markdown
@@ -27,19 +28,29 @@ class ChatGptPromptTests(unittest.TestCase):
 
     def test_prompt_is_at_the_end_of_markdown_and_html(self):
         report = fixture_report()
+        prompt = "\n".join(CHATGPT_PROMPT)
         markdown = render_markdown(report)
         self.assertIn("## 交给 ChatGPT 分析（可选）", markdown)
         self.assertLess(markdown.index("## 数据源状态"), markdown.index("## 交给 ChatGPT 分析"))
-        self.assertIn("\n".join(CHATGPT_PROMPT), markdown)
+        self.assertIn(prompt, markdown)
         html = render_html(report)
         self.assertIn("<h2>交给 ChatGPT 分析（可选）</h2>", html)
-        self.assertIn("这是你的推断，请标明", html)
+        self.assertIn(escape(prompt), html)
         self.assertIn("AI 的解读也可能出错", html)
 
-    def test_prompt_covers_format_quiet_days_price_moves_and_limits(self):
+    def test_prompt_limits_the_brief_across_the_whole_watchlist(self):
         text = "\n".join(CHATGPT_PROMPT)
-        for phrase in ("一句话结论", "今天没有需要特别注意的新消息", "无新条目", "高、中、低", "未读原文",
-                       "10b5-1", "1.5 个百分点", "联网搜索", "注明来源", "换算成德国时间",
+        for phrase in ("250 字", "整个关注清单", "首句直接写", "整份最多三件", "每件一到两句",
+                       "只有另有重要事件", "用一句话交代即可", "省略例行动态、逐股概览和重复总结",
+                       "重要异动计入三件上限"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)
+
+    def test_prompt_keeps_sources_price_context_and_uncertainty(self):
+        text = "\n".join(CHATGPT_PROMPT)
+        for phrase in ("原文链接", "未读原文", "标明是推断", "市场一致预期", "空值不代表首次公开",
+                       "检查失败或不可用表示覆盖未知", "10b5-1", "1.5 个百分点", "联网搜索",
+                       "注明来源", "换算成德国时间", "只有日期时保留日期精度",
                        "不要给出买入或卖出建议", "不要编造信息"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)

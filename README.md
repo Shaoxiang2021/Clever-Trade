@@ -76,13 +76,15 @@ Briefs on the same day have overlapping lookback windows. To avoid presenting th
 | Source | Content | Notes |
 | --- | --- | --- |
 | Official company RSS/Atom | Release titles, times, and links | Only links under the configured `link_prefix` are accepted. Apple's Atom feed has update times only, so the report notes that the first publication may be earlier. No usable official RSS was found for TSLA or ANT on 2026-12-09; use SEC 8-K filings as the fallback. |
-| [SEC EDGAR](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) | Allow-listed forms: 8-K, 10-Q, 10-K, NT 10-Q/10-K, 3, 4, 144, S-3, 424B*, and 13D/13G | Metadata only; filing bodies are not fetched. 8-K item codes are rendered with fixed Chinese labels, such as 2.02 for earnings and 5.02 for an executive change. |
-| [Federal Register](https://www.federalregister.gov/developers/documentation/api/v1) | All BIS documents | Dates have day-level precision only. Final rules, proposed rules, and notices are distinguished. Nothing is deleted; keyword matches or company mentions are marked “⚑ 可能相关”. |
+| [SEC EDGAR](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) | Metadata for allow-listed forms including 8-K, 10-Q, 10-K, and Form 4 | For supported NVIDIA earnings releases, the JSON also includes SEC exhibit excerpts, same-quarter revenue comparisons, and the result of the cutoff-aware Company Facts check. |
+| [Federal Register](https://www.federalregister.gov/developers/documentation/api/v1) | BIS documents and available official abstracts | The JSON preserves publication dates at day precision, document numbers, and stated effective dates when available. Matches are marked “⚑ 可能相关”. |
 | Optional Twelve Data | Latest trade, previous close, open, intraday and 52-week ranges, plus market and sector ETFs | See below. There is no free German quote source for SIE. |
 
-The SEC requires a contact identity in the request header; put it in the local `.env` described below. If it is missing, the SEC section is marked “不可用”. It is used only in the HTTP request header and is not written to reports, evidence packs, or source status. The SEC rate limit is 10 requests per second; this program requests each company once per run.
+Set the SEC contact identity in the local `.env` for HTTP requests. If it is missing, the SEC section is marked “不可用”. Supported NVIDIA earnings releases can trigger additional requests for current and prior exhibits and Company Facts.
 
-SIE (Siemens) does not file with the SEC. Its statutory ad-hoc announcements, such as EQS disclosures, are not connected yet; only the press RSS feed is currently available.
+Siemens press releases come from RSS. The report links to its [statutory ad-hoc disclosures](https://www.siemens.com/de-de/company/investor-relations/ad-hoc-releases/) for manual review.
+
+See the [disclosure evidence review](docs/plans/disclosure-evidence-local-review.md) for replay instructions and coverage limits.
 
 ## Three local collection checkpoints
 
@@ -128,7 +130,7 @@ Limitations:
 
 The free Basic account permits eight requests per minute. The default watchlist uses all eight: five stocks with `quote_symbol` and three ETFs in `[market]`. Configuration loading rejects a count above eight.
 
-The program displays only titles, filing types, publication times, and source links. External titles are treated as untrusted text and escaped for Markdown; the program does not confirm claims from a body it has not read or label them positive or negative.
+The brief presents titles, filing types, publication times, and source links. The JSON includes source excerpts where supported. The brief escapes external titles for Markdown and leaves interpretation to the reader.
 
 No report is investment advice.
 

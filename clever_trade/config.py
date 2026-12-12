@@ -47,6 +47,7 @@ class Watch:
     keywords: tuple[str, ...]
     feeds: tuple[Feed, ...]
     benchmark: str | None = None
+    manual_disclosure_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -130,7 +131,7 @@ def _watch(value: object, where: str) -> Watch:
     table = _table(
         value, where,
         {"symbol", "name", "primary_market", "keywords"},
-        {"sec_cik", "quote_symbol", "feeds", "benchmark"},
+        {"sec_cik", "quote_symbol", "feeds", "benchmark", "manual_disclosure_url"},
     )
     symbol = _text(table["symbol"], f"{where}.symbol", 10)
     if not _SYMBOL.match(symbol):
@@ -156,6 +157,8 @@ def _watch(value: object, where: str) -> Watch:
         keywords=_keywords(table["keywords"], f"{where}.keywords"),
         feeds=tuple(_feed(feed, f"{where}.feeds[{index}]") for index, feed in enumerate(feeds)),
         benchmark=benchmark,
+        manual_disclosure_url=_https(table["manual_disclosure_url"], f"{where}.manual_disclosure_url")
+        if "manual_disclosure_url" in table else None,
     )
 
 
