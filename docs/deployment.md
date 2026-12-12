@@ -1,49 +1,53 @@
-# 云部署手册（AWS CDK + GitHub Actions）
+# Cloud deployment guide (AWS CDK + GitHub Actions)
 
-设计和费用见 [docs/plans/2026-12-11-cloud-deployment-plan.md](plans/2026-12-11-cloud-deployment-plan.md)。
+See the [cloud deployment plan](plans/2026-12-11-cloud-deployment-plan.md) for design and cost assumptions.
 
-## 环境
-一个 AWS 账号（区域 `eu-central-1`），靠名字前缀和 IAM 权限隔离：
+## Environments
 
-| 环境 | 在哪里 | 对应分支 | 部署方式 | 定时任务 |
+One AWS account in `eu-central-1`, isolated with naming prefixes and IAM permissions:
+
+| Environment | Location | Branch | Deployment | Schedules |
 | --- | --- | --- | --- | --- |
-| local | 自己的电脑 | `feature/*` | — | — |
-| staging | `CleverTrade-Staging`，资源 `clever-trade-staging-*`，密钥 `/clever-trade/staging/` | `dev` | 自动部署、冒烟测试和 Prowler 配置检查 | **关闭**（会和 prod 抢同一个免费 API 额度） |
-| prod | `CleverTrade-Prod`，资源 `clever-trade-prod-*`，密钥 `/clever-trade/prod/` | `main` | 合并到 `main` 后，**仅当仓库变量 `PROD_AUTO_DEPLOY=true` 时**自动部署；默认关闭 | 开启 |
+| local | Developer workstation | `feature/*` | — | — |
+| staging | `CleverTrade-Staging`, resources `clever-trade-staging-*`, parameters `/clever-trade/staging/` | `dev` | Automatic deployment, smoke tests, and Prowler configuration audit | **Disabled** (to avoid competing with prod for the same free API quota) |
+| prod | `CleverTrade-Prod`, resources `clever-trade-prod-*`, parameters `/clever-trade/prod/` | `main` | After a merge to `main`, automatic only when `PROD_AUTO_DEPLOY=true`; disabled by default | Enabled |
 
-`CleverTrade-CICD` 管理 GitHub OIDC。部署角色分别绑定 `dev` 和 `main`。Prowler 的独立只读角色 `clever-trade-audit-staging` 绑定 `dev`。工作流使用短期凭据。
+`CleverTrade-CICD` manages GitHub OIDC. Deployment roles are bound separately to `dev` and `main`. The independent read-only Prowler role `clever-trade-audit-staging` is bound to `dev`. Workflows use short-lived credentials.
 
-staging 发出的邮件标题带 `[STAGING]`。
+Staging email subjects contain `[STAGING]`.
 
 ## GitHub Actions
-| Workflow | 触发 | 做什么 |
+
+| Workflow | Trigger | Action |
 | --- | --- | --- |
-| `CI` | 每个 PR | Python 测试、CDK 测试（不连接 AWS，包括 cdk-nag） |
-| `Security` | 每个 PR、每次部署前、每周一 | gitleaks、bandit、pip-audit、npm audit、Trivy，详见 [docs/security.md](security.md) |
-| `Deploy staging` | push 到 `dev`（也就是 PR 合并后） | 测试和安全检查 → 部署 staging → `scripts/smoke-test.sh staging` → Prowler |
-| `Deploy prod` | push 到 `main` | 只有 `PROD_AUTO_DEPLOY` 为 `true` 时才运行：测试和安全检查 → 部署 prod → 冒烟测试。在 `main` 上手动点 “Run workflow” 也会部署 |
+| `CI` | Every PR | Python tests and CDK tests, including cdk-nag, without connecting to AWS |
+| `Security` | Every PR, before each deployment, and every Monday | gitleaks, bandit, pip-audit, npm audit, and Trivy; see [security checks](security.md) |
+| `Deploy staging` | Push to `dev` (normally after a PR merge) | Tests and security checks → deploy staging → `scripts/smoke-test.sh staging` → Prowler |
+| `Deploy prod` | Push to `main` | Runs only when `PROD_AUTO_DEPLOY` is `true`: tests and security checks → deploy prod → smoke test. A manual “Run workflow” on `main` also deploys. |
 
-冒烟测试依次运行：demo、真实数据 dry run、SEC 提醒 dry run。**它们不发邮件**，SSM 里缺密钥时会失败。
+Smoke tests run demo mode, a real-data dry run, and an SEC alert dry run in sequence. **They do not send email**; they fail when required SSM parameters are missing.
 
-仓库设置（Settings → Secrets and variables → Actions）：
-- 变量 `AWS_ACCOUNT_ID`：AWS 账号 ID。
-- 变量 `PROD_AUTO_DEPLOY`：`false`（默认）或 `true`。开启 prod 自动部署：`gh variable set PROD_AUTO_DEPLOY --body true`。
-- Secret `ALARM_EMAIL`（可选）：prod 告警和预算告警的收件邮箱。不设置就不会建邮件订阅和预算告警。
+Repository settings (Settings → Secrets and variables → Actions):
 
-## 首次设置（只做一次，用管理员身份在本机运行）
+- Variable `AWS_ACCOUNT_ID`: the AWS account ID.
+- Variable `PROD_AUTO_DEPLOY`: `false` (default) or `true`. Enable automatic prod deployment with `gh variable set PROD_AUTO_DEPLOY --body true`.
+- Optional secret `ALARM_EMAIL`: recipient for prod alarms and budget alerts. Without it, no email subscription or budget alarm is created.
+
+## First-time setup (once, locally, with administrator access)
+
 ```bash
 aws sso login --profile clever-trade-admin
 export AWS_PROFILE=clever-trade-admin
 cd infra && npm ci && npm run build
-npx cdk bootstrap aws://<账号 ID>/eu-central-1        # 已完成
-npx cdk deploy CleverTrade-AccountSecurity             # ECR 推送扫描、Access Analyzer（免费）
-gh variable set AWS_ACCOUNT_ID --body <账号 ID>
+npx cdk bootstrap aws://<account ID>/eu-central-1        # already completed
+npx cdk deploy CleverTrade-AccountSecurity             # ECR push scanning and Access Analyzer (free)
+gh variable set AWS_ACCOUNT_ID --body <account ID>
 gh variable set PROD_AUTO_DEPLOY --body false
 ```
 
-### 初始化 Prowler 的只读角色
+### Initialize the Prowler read-only role
 
-第一次设置时，先按下文手动部署 staging，取得已部署数据桶的物理名称。对已有 staging 的账号，在合并启用扫描的 PR 前，用管理员身份更新 `CleverTrade-CICD`。仅接受同一账号、法兰克福区域的 `CleverTrade-Staging` stack 中唯一的 S3 桶。
+During first setup, manually deploy staging as described below and obtain the physical name of the deployed data bucket. For an account with an existing staging stack, update `CleverTrade-CICD` as an administrator before merging the PR that enables scanning. Accept only the single S3 bucket in the `CleverTrade-Staging` stack in the same account and Frankfurt region.
 
 ```bash
 aws cloudformation list-stack-resources \
@@ -52,17 +56,20 @@ aws cloudformation list-stack-resources \
   --output text
 ```
 
-将核对过的物理名称作为 `StagingAuditBucketName` 参数更新 `CleverTrade-CICD`。若 staging 桶被替换，按同样步骤更新角色的桶权限。缺少角色或桶权限时，冒烟测试后的扫描会标记失败。实际部署需单独审批。
+Pass the verified physical name as the `StagingAuditBucketName` parameter when updating `CleverTrade-CICD`. If the staging bucket is replaced, update the role's bucket permission the same way. A missing role or bucket permission causes the post-smoke scan to fail. Actual deployment requires separate approval.
 
-## 录入密钥（每个环境一套）
-变量：`SEC_USER_AGENT`、`TWELVE_DATA_API_KEY`、`SMTP_USER`、`SMTP_APP_PASSWORD`、`MAIL_TO`，可选 `MAIL_FROM`、`SMTP_HOST`、`SMTP_PORT`。值和本地 `.env` 相同。
+## Enter secrets (one set per environment)
 
-**用 Console**：区域选法兰克福 → Systems Manager → Parameter Store → Create parameter：
-- Name 填 `/clever-trade/<staging|prod>/<变量名>`；
-- Tier 选 Standard，Type 选 SecureString，Data type 选 text，KMS key 用默认的 `alias/aws/ssm`；
-- 值两边不要加引号。
+Variables are `SEC_USER_AGENT`, `TWELVE_DATA_API_KEY`, `SMTP_USER`, `SMTP_APP_PASSWORD`, and `MAIL_TO`, with optional `MAIL_FROM`, `SMTP_HOST`, and `SMTP_PORT`. Values are the same as in local `.env`.
 
-**用命令行**（值不会显示，也不会留在命令历史里）：
+**Console:** select Frankfurt → Systems Manager → Parameter Store → Create parameter:
+
+- Name: `/clever-trade/<staging|prod>/<variable name>`;
+- Tier: Standard; Type: SecureString; Data type: text; KMS key: default `alias/aws/ssm`;
+- Do not add quotes around values.
+
+**CLI** (values are not displayed or retained in shell history):
+
 ```bash
 ENV=staging
 for NAME in SEC_USER_AGENT TWELVE_DATA_API_KEY SMTP_USER SMTP_APP_PASSWORD MAIL_TO; do
@@ -70,36 +77,43 @@ for NAME in SEC_USER_AGENT TWELVE_DATA_API_KEY SMTP_USER SMTP_APP_PASSWORD MAIL_
   aws ssm put-parameter --name "/clever-trade/$ENV/$NAME" --type SecureString --value "$VALUE" --overwrite >/dev/null && echo "  saved"
 done
 unset VALUE
-aws ssm get-parameters-by-path --path "/clever-trade/$ENV/" --query 'Parameters[].Name'   # 只列名字
+aws ssm get-parameters-by-path --path "/clever-trade/$ENV/" --query 'Parameters[].Name'   # names only
 ```
 
-## 手动部署和测试（本机，管理员身份）
+## Manual deployment and testing (local, administrator access)
+
 ```bash
 cd infra
 npx cdk diff CleverTrade-Staging
 npx cdk deploy CleverTrade-Staging
-cd .. && scripts/smoke-test.sh staging        # 不发信
+cd .. && scripts/smoke-test.sh staging        # does not send email
 aws lambda invoke --function-name clever-trade-staging-brief --cli-binary-format raw-in-base64-out \
-  --payload '{}' /dev/stdout                  # 真实发一封（带 [STAGING]）
+  --payload '{}' /dev/stdout                  # sends one real [STAGING] email
 ```
-日志：`aws logs tail /aws/lambda/clever-trade-staging-brief --since 1h`。
-生成的文件在该环境 S3 桶的 `reports/年/月/日/` 下。
 
-## prod
-- 只从 `main` 部署：可以开启 `PROD_AUTO_DEPLOY` 自动部署，或者在 GitHub 上手动 Run workflow，或者本机运行 `npx cdk deploy CleverTrade-Prod -c alarm_email=<邮箱>`。
-- **第一次运行**：新的 S3 去重记录是空的，所以第一次 SEC 提醒会把最近 24 小时的 8-K 和 Form 4 都发一次。想避免，可以先复制本地记录：`aws s3 cp data/state/seen.json s3://<prod 桶名>/state/seen.json`。
+Logs: `aws logs tail /aws/lambda/clever-trade-staging-brief --since 1h`.
 
-## 暂停、回滚、删除
-- **立即停止发信**：EventBridge 控制台 → Scheduler → Schedules → 选中 `clever-trade-prod-*` → Disable。
-- **停止自动部署**：`gh variable set PROD_AUTO_DEPLOY --body false`。
-- **回滚**：revert 有问题的提交并合并；或者本机切到上一个版本，再运行 `npx cdk deploy`。
-- **删除**：`npx cdk destroy CleverTrade-Staging`。S3 桶设为保留，不会被删除；确实不要了，到 S3 控制台手动清空并删除。
+Generated files are stored under `reports/year/month/day/` in that environment's S3 bucket.
 
-## 费用和清理
-- 云资源费用沿用原估算每月 €0.1–0.5。Prowler 使用现有 GitHub runner 和 AWS 只读配置读取。公开仓库的标准 GitHub-hosted runner 分钟免费。[GitHub Actions 计费说明](https://docs.github.com/en/actions/concepts/billing-and-usage)
-- 每次 Python 代码变化都会往 CDK 的 ECR 仓库推一个新镜像，旧镜像不会自动删除。偶尔用 ECR 控制台删掉旧镜像，或者设一条生命周期规则，比如只保留最近 10 个。
+## Prod
 
-## 告警
-- `clever-trade-<env>-BriefFailed`：简报运行失败（所有来源都失败，或者邮件发不出去）。
-- `clever-trade-<env>-AlertsFailing`：SEC 提醒连续 45 分钟失败。
-- 告警只在状态变化时发邮件。
+- Deploy only from `main`: enable `PROD_AUTO_DEPLOY`, manually run the workflow on GitHub, or run `npx cdk deploy CleverTrade-Prod -c alarm_email=<email>` locally.
+- **First run:** the new S3 deduplication state is empty, so the first SEC alert sends all 8-K and Form 4 filings from the previous 24 hours. To avoid that, copy local state first: `aws s3 cp data/state/seen.json s3://<prod bucket>/state/seen.json`.
+
+## Pause, rollback, and delete
+
+- **Stop email immediately:** EventBridge console → Scheduler → Schedules → select `clever-trade-prod-*` → Disable.
+- **Stop automatic deployment:** `gh variable set PROD_AUTO_DEPLOY --body false`.
+- **Rollback:** revert and merge the problematic commit, or check out the previous version locally and run `npx cdk deploy`.
+- **Delete:** `npx cdk destroy CleverTrade-Staging`. S3 buckets are retained and are not deleted; if they are no longer wanted, empty and delete them manually in the S3 console.
+
+## Cost and cleanup
+
+- Cloud resource cost follows the original estimate of €0.1–0.5 per month. Prowler uses the existing GitHub runner and read-only AWS configuration reads. Standard GitHub-hosted runner minutes are free for a public repository; see [GitHub Actions billing](https://docs.github.com/en/actions/concepts/billing-and-usage).
+- Every Python code change pushes a new image to the CDK ECR repository; old images are not removed automatically. Periodically delete old images in ECR or add a lifecycle rule, such as retaining only the latest 10.
+
+## Alarms
+
+- `clever-trade-<env>-BriefFailed`: brief execution failed because all sources failed or email could not be sent.
+- `clever-trade-<env>-AlertsFailing`: SEC alerts have failed for 45 consecutive minutes.
+- Alarms send email only when their state changes.

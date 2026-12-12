@@ -1,171 +1,139 @@
-# Clever-Trade 方案评审（2026-12-09）
+# Clever-Trade architecture review (2026-12-09)
 
-- 评审日期：2026-12-09
-- 评审者：Claude Code（Opus 5.5），应用户要求对 `docs/handoffs/2026-12-09-codex-project-kickoff.md` 进行评审
-- 评审对象：handoff 文档中的需求、架构与实施顺序，以及评审时的仓库实际状态
-- 文档性质：**评审意见与提议**。除非在下方“决策状态”中标为“已确认”，否则均未获得用户批准，不能当作已定方案直接实施。
-- 读者：之后在本仓库工作的 Codex、Claude 及其他编码代理。开始任何任务前，仍须遵守根目录 `AGENTS.md` / `CLAUDE.md` 的审批与分支流程。
+- Review date: 2026-12-09
+- Reviewer: Claude Code (Opus 5.5), asked by the user to review `docs/handoffs/2026-12-09-codex-project-kickoff.md`
+- Review scope: requirements, architecture, implementation order, and repository state observed during the review
+- Document status: **review comments and proposals**. Unless marked “confirmed” in the decision table below, a proposal was not approved and must not be implemented as a settled decision.
+- Audience: Codex, Claude, and other coding agents working in this repository. The root `AGENTS.md` / `CLAUDE.md` approval and branch rules still apply.
 
-## 0. 使用本文的方式
+## 0. How to use this document
 
-1. 先读 `AGENTS.md`，再读 handoff，然后读本文。
-2. handoff 是需求和背景的主要来源；本文是对它的修正建议，以及评审时的仓库状态快照。
-3. 本文中的建议若与 handoff 冲突，以**用户最新明确确认**为准；用户尚未确认时，两者都只是候选方案，应该向用户提出选择，不要自行决定。
-4. 一项建议获用户确认或否决后，请更新第 4 节“决策状态”表（日期 + 结论 + 依据），不要删除原文的分析。
+1. Read `AGENTS.md`, then the handoff, then this review.
+2. The handoff is the main source for requirements and context; this document provides corrections and a snapshot of repository state at review time.
+3. If a proposal conflicts with the handoff, follow the **latest explicit user confirmation**. Until confirmed, both are candidate approaches; ask the user to choose instead of deciding silently.
+4. After the user confirms or rejects a proposal, update the “decision status” table in section 4 with the date, conclusion, and evidence. Do not remove the original analysis.
 
-## 1. 评审时的仓库实际状态（2026-12-09 核对）
+## 1. Repository state checked during the review (2026-12-09)
 
-handoff 第 2 节写的“没有应用代码”已经**过时**。评审时的实际情况：
+The handoff's statement that there was “no application code” was already **out of date**. The observed state was:
 
-| 项目 | 状态 |
+| Item | Status |
 | --- | --- |
-| `main` | `548ede1`，只包含治理文档（`AGENTS.md`、`CLAUDE.md`、handoff） |
-| `dev` / `origin/dev` | `3bbf4e5`，已合入 PR #1（`feature/local-report-mvp` → `dev`） |
-| PR #1 | “feat: local NVDA information brief MVP”，已合并到 `dev`；尚未发起 `dev` → `main` 的 PR |
-| 本地分支 | `feature/market-session-calendar`，与 `dev` 处于同一提交，还没有任何提交 |
-| 代码 | `clever_trade/`：`models.py`（带来源信息的记录）、`sources.py`（NVIDIA 官方 RSS、可选的 Twelve Data 1 分钟线）、`reporting.py`（中文 Markdown + JSON 证据包）、`__main__.py`（命令行 `--mode demo/live`） |
-| 依赖 | 只用 Python 3.12 标准库，没有第三方包 |
-| 测试 | `python3 -m unittest discover -s tests`：14 个测试全部通过（离线） |
-| 尚未实现 | 定时调度、交易所日历、去重状态、邮件、IaC、AWS 部署 |
-| AWS | 评审时没有检查账号，也没有创建任何资源 |
+| `main` | `548ede1`, governance documents only (`AGENTS.md`, `CLAUDE.md`, and handoff) |
+| `dev` / `origin/dev` | `3bbf4e5`, with PR #1 (`feature/local-report-mvp` → `dev`) merged |
+| PR #1 | “feat: local NVDA information brief MVP”, merged into `dev`; no `dev` → `main` PR yet |
+| Local branch | `feature/market-session-calendar`, at the same commit as `dev`, with no commits |
+| Code | `clever_trade/`: `models.py` (source-aware records), `sources.py` (NVIDIA RSS and optional one-minute Twelve Data quotes), `reporting.py` (Chinese Markdown and JSON evidence pack), `__main__.py` (CLI `--mode demo/live`) |
+| Dependencies | Python 3.12 standard library only; no third-party packages |
+| Tests | `python3 -m unittest discover -s tests`: all 14 offline tests passed |
+| Not implemented | Scheduling, exchange calendars, deduplication state, email, IaC, and AWS deployment |
+| AWS | Account not checked and no resources created during the review |
 
-后续代理应以 `git log` / `gh pr list` 的实际结果为准，不要依赖上表。
+Future agents must use actual `git log` / `gh pr list` results instead of relying on this table.
 
-## 2. 总体结论
+## 2. Overall conclusion
 
-方向可行，handoff 中的边界和数据诚实性要求定得好，应该保留。需要调整的是**工作重心**和**几处过度设计**：
+The direction is viable, and the handoff's boundaries and data-honesty requirements should be retained. The main adjustments concern **focus** and **over-design**:
 
-- 最大的风险在**免费数据源的可用性和覆盖范围**，不在 AWS 架构。
-- 报告的核心价值应放在**新闻、公告、监管信息和市场背景**上，而不是行情和成交量；用户的交易 App 本身就有实时报价。
-- 部署可以比 handoff 设想的更轻：zip 包 Lambda、SAM、SSM Parameter Store。
+- Free-source availability and coverage are the largest risks, not AWS architecture.
+- The report's core value should be **news, disclosures, regulatory information, and market context**, not quotes and volume; the user's trading app already provides live prices.
+- Deployment can be lighter than initially proposed: a zip Lambda package, SAM, and SSM Parameter Store.
 
-## 3. 详细意见
+## 3. Detailed comments
 
-### 3.1 保留的部分（评审认为正确）
+### 3.1 Keep these parts
 
-- **边界**：不下单，不连接券商账户，不用付费模型或数据 API；采集失败要标为“未知/不可用”，不能写成“没有新闻”。
-- **架构**：EventBridge Scheduler + 按需 Lambda + 私有 S3 + 邮件。每月约 66 次短任务，不需要 EC2、ECS Service 或任何常驻组件。
-- **时间规则**：Europe/Berlin 与 America/New_York 的 DST 错开周、交易所假期、半日市、计划时间与实际时间分开记录、迟到标记。
-- **实施顺序**：先做本地闭环，再上云；测试默认离线，联网测试要显式执行。
+- **Boundaries:** no orders, no broker account, no paid model or data APIs; collection failures must be “unknown/unavailable”, never “no news”.
+- **Architecture:** EventBridge Scheduler + on-demand Lambda + private S3 + email. About 66 short jobs per month need no EC2, ECS service, or always-on component.
+- **Time rules:** Europe/Berlin and America/New_York DST differences, exchange holidays, half days, separate planned and actual times, and late-run markers.
+- **Implementation order:** complete a local vertical slice before cloud work; tests are offline by default and network tests are explicit.
 
-### 3.2 [R1] 数据源是最大风险 → 云端可用性验证提前到阶段 A
+### 3.2 [R1] Data sources are the largest risk → move cloud availability testing to phase A
 
-**问题**
+**Problem:** Twelve Data's free US intraday data covers only about 5% of total US volume and cannot represent full-market volume. Yahoo/yfinance has no SLA and AWS IPs may be rate-limited or blocked. Reliable, licensed free EUR quotes and volume for German venues such as Xetra and Tradegate are difficult to find. Therefore the proposed quote, volume, and Europe-market fields may be partial, delayed, or unavailable.
 
-- Twelve Data 免费版的美股盘中数据只覆盖约 5% 的美国总成交量（见 README 与供应商说明），不能代表全市场成交量。
-- Yahoo / yfinance 没有 SLA，从 AWS 的 IP 访问时常被限流（429）或封锁。
-- 德国交易场所（Xetra、Tradegate 等）的 NVDA 欧元报价和成交量，基本没有免费、可靠、许可清楚的来源。
-- 所以 handoff 5.1 节中的“行情快照”“成交量”“欧洲市场背景”几栏，用免费数据很可能只能做到“部分、延迟、标注不完整”。
+**Recommendation:** Move the proposed phase-C cloud-source check into phase A. Use one minimal Lambda or equivalent cloud environment to call each candidate source once and record status, latency, and field completeness. This requires approval for temporary AWS resources (expected cost near zero, but still must be confirmed). Adjust the report after the result: write “not provided in this version” instead of filling gaps with low-quality data.
 
-**建议**
+### 3.3 [R2] Report priority: news/disclosures/regulation > quotes
 
-- 把 handoff 阶段 C 第 3 步（“从云端 IP 验证数据源”）提前到阶段 A：用一次性的最小 Lambda（或同类云环境）调用每个候选数据源，记录状态码、延迟和字段是否完整。
-- 这一步需要用户批准创建临时 AWS 资源（预计费用接近 0，但仍须确认）。
-- 按验证结果调整报告结构：拿不到的栏目明确写“本版不提供”，不要用低质量数据充数。
+The user makes manual intraday decisions and the trading app already has live quotes; a minute-delayed email has little price advantage. The useful part is information that is difficult to aggregate in the app.
 
-### 3.3 [R2] 报告重心：新闻/公告/监管 > 行情
+Preferred free primary sources, subject to their terms and rate limits:
 
-**理由**：用户手动做 T+0 交易，交易 App 已有实时报价；一封分钟级延迟的邮件在价格上没有优势。邮件真正有用的是用户在 App 里不容易汇总的信息。
+- SEC EDGAR: 8-K, 10-Q/10-K, and Form 4, with the required User-Agent and rate limits.
+- Company IR releases / RSS, including the implemented NVIDIA Newsroom RSS.
+- Regulatory sources such as BIS export-control notices and the Federal Register, using the original text and distinguishing proposed, effective, investigated, and adjudicated matters.
+- Market context from major indices and peers, with source and delay labels.
 
-**建议优先的来源**（都是免费的一手来源，仍须核对各站的条款和访问频率要求）：
+Keep quotes as reference information, not executable prices, with the existing staleness and coverage labels.
 
-- SEC EDGAR：8-K（重大事件）、10-Q/10-K、Form 4（内部人交易）。需要遵守 SEC 的 User-Agent 和访问频率规定。
-- 公司 IR 新闻稿 / RSS（已实现 NVIDIA Newsroom RSS）。
-- 监管来源：例如 BIS 出口管制公告、Federal Register。须以原文为准，区分“提议 / 生效 / 调查 / 裁决”。
-- 市场背景：主要指数和同行的涨跌，作为参考信息，并标注来源和延迟。
+### 3.4 [R3] Deployment: zip Lambda first, no container image for now
 
-行情部分保留，但定位为“参考信息，非可成交报价”，继续沿用现有的陈旧度和覆盖范围标注。
+The standard-library-only code fits the managed Python 3.12 runtime and a zip package. This avoids ECR, image builds, image retention, and Lambda runtime-interface adaptation. Switch to a container when heavy dependencies or package-size limits make it necessary. Keep core code and entry points separate so the change remains inexpensive. This proposal changes the handoff's container preference and requires user confirmation.
 
-### 3.4 [R3] 部署方式：zip 包 Lambda，暂不用容器镜像
+### 3.5 [R4] Cost estimate is conservative; budget is not the bottleneck
 
-- 现在代码只依赖标准库，用 Lambda 托管的 Python 3.12 运行时加 zip 包就够了。
-- 省掉 ECR 仓库、镜像构建、镜像版本保留策略和 Lambda 运行时接口适配。
-- 等引入重依赖（例如 FinBERT 类模型、超过 zip 包大小限制）时再换成容器镜像。核心代码和入口分开，换起来成本低。
-- 这修改了 handoff 第 1 节第 3 条和第 7.1 节的“容器镜像”首选，**需要用户确认**。
+The handoff estimated 2 GB × 5 minutes × 66 runs. Current code is closer to 128–256 MB and tens of seconds, so compute should be near zero. Likely small costs are Secrets Manager (about $0.40 per secret per month; use free standard SSM SecureString instead), CloudWatch logs, and small S3 storage. Keep AWS Budgets, timeouts, limited retries, and deduplication; recalculate official prices before implementation.
 
-### 3.5 [R4] 成本估算偏保守，预算不是瓶颈
+### 3.6 [R5] Email delivery
 
-- handoff 按“2GB × 5 分钟 × 66 次”估算。按现在的代码，实际大概是 128–256MB、几十秒一次，计算费用接近 0。
-- 真正可能出现的小额费用：
-  - Secrets Manager：约 $0.40 / 密钥 / 月 → 建议改用 **SSM Parameter Store SecureString**（标准参数免费）。
-  - CloudWatch Logs：设置较短的保留期（例如 14–30 天）。
-  - S3：存储量很小。
-- 预算告警（AWS Budgets）照常设置，但不需要为了成本做复杂的防护设计；防止失控仍靠超时、有限重试和执行去重。
-- 实施前仍须按当时的官方价格重新核算（handoff 第 9 节的要求仍然有效）。
+The email provider was not yet confirmed and must not be guessed. For a self-only mailbox, the provider's SMTP with an app password is usually simplest; keep credentials in SSM SecureString. Alternatively implement a delivery adapter with dry-run and SMTP. Real sending requires separate user authorization.
 
-### 3.6 [R5] 邮件发送方式
+### 3.7 [R6] Exchange-calendar implementation
 
-handoff 第 8 节里的问题（“用户用哪家邮箱”）**尚未回答**，需要向用户确认，不要猜测。
+The standard library has no exchange calendar. Options:
 
-评审意见：
-
-- 用户如果没有自己的域名，SES 的发件身份只能用个人邮箱地址。用 Gmail、Outlook 这类免费邮箱地址经 SES 发信，可能因为 DMARC 对齐失败被拒或进垃圾箱。
-- 对“只发给自己”的场景，**邮箱服务商自己的 SMTP + 应用专用密码**通常最简单。凭证放在 SSM SecureString 里，Lambda 运行时读取。
-- 要么二选一，要么做成发送适配器（handoff 第 12 节已建议），先实现 dry-run 和 SMTP 两种。
-- 真实发信需要用户另行授权（AGENTS.md）。
-
-### 3.7 [R6] 交易所日历的实现方式（当前分支 `feature/market-session-calendar` 相关）
-
-标准库没有交易所日历。两个选择：
-
-| 方案 | 优点 | 缺点 |
+| Option | Advantages | Disadvantages |
 | --- | --- | --- |
-| A. 引入 `exchange_calendars` / `pandas_market_calendars` | 数据较全，社区维护 | 打破“零第三方依赖”；会拉进 pandas 等大依赖，可能影响 R3 的 zip 部署；仍需核对许可证 |
-| B. 在仓库里维护 XETR、XNYS 的年度休市日和半日市表（数据文件 + 加载器 + 测试） | 零依赖、透明、好审查 | 每年需要手动更新；须注明数据来源（交易所官方日历页面）；表格过期时程序必须报错或明确告警，不能静默当作正常交易日 |
+| A. `exchange_calendars` / `pandas_market_calendars` | Broad data and community maintenance | Adds dependencies, possibly pandas, and license review; may affect zip deployment |
+| B. Maintain annual XETR/XNYS holiday and half-day tables in the repository | No dependencies, transparent, easy to audit | Manual yearly updates; must cite official calendars and fail or warn clearly when out of range |
 
-**评审倾向 B**（单人项目、两个市场、每年只维护一次）。表格应带“有效年份”，查询超出范围的年份时明确失败。**开发这个分支前需要用户确认选 A 还是 B。**
+The review preferred B for a two-market personal project, but the user later confirmed option A and it was implemented on `feature/market-session-calendar`. The same branch should define closed-market behavior; the recommended default is skip and record rather than send a notice.
 
-同一分支还应该确定（handoff 第 4 节已列出，仍未决定）：休市时“跳过”还是“发简短的休市通知”。建议做成配置项，默认“跳过并记录”。
+### 3.8 [R7] IaC tool
 
-### 3.8 [R7] IaC 工具
+The review suggested AWS SAM because one `template.yaml` can describe Lambda, Scheduler, S3, IAM, and log retention without Node. The user later explicitly chose AWS CDK and to defer deployment until the overall feature set was ready; SAM remains only a review suggestion.
 
-handoff 尚未选择工具。建议使用 **AWS SAM**：一个 `template.yaml` 就能描述 Lambda、Scheduler（`AWS::Scheduler::Schedule`，支持时区）、S3、IAM 和日志保留期，比 CDK 轻，不需要 Node 工具链。`dev` / `prod` 用参数或不同的 stack 名称区分，满足 AGENTS.md“一个账号内隔离”的要求。须用户确认。
+### 3.9 [R8] Report checkpoints
 
-### 3.9 [R8] 报告时段
+At 09:30 Berlin, NVDA's European-session volume may be low and the information may mostly be overnight news plus the previous US close. Keep the checkpoint if desired, but label it as an overnight-news summary or initially implement only the two US checkpoints. This does not affect the code structure because checkpoints should remain configurable.
 
-- `eu_open_plus_30`（柏林时间 09:30）：NVDA 在欧洲早盘成交很少，信息主要是隔夜新闻加美股前一天的收盘。可以保留，但可以考虑把它定位成“隔夜新闻汇总”，或者第一版先只做美股的两个时段。
-- 需要用户决定，不影响当前的代码结构（时段本来就该做成配置）。
+### 3.10 [R9] Documentation maintenance
 
-### 3.10 [R9] 文档维护
+The handoff's state section becomes stale. Keep stable requirements and background in handoffs, and record changing state in dated progress handoffs or a separate status document. `AGENTS.md` is authoritative for agent rules; handoffs should link to it instead of duplicating rules. The user confirmed the dated Codex handoff approach.
 
-- handoff 第 2 节的状态已经过时。建议拆成两部分：
-  - 背景和需求（基本不变）——保留在 handoff；
-  - 现状（每次合并 PR 后更新）——可以单独建 `docs/STATUS.md`，或者每次交接时新建一份带日期的 handoff。
-- handoff 和 `AGENTS.md` 有不少重复的规则。规则以 `AGENTS.md` 为准，handoff 只引用它，避免两处不一致。
-- 是否这样调整，须用户确认。
+## 4. Decision status
 
-## 4. 决策状态
-
-| 编号 | 议题 | 评审建议 | 状态 |
+| ID | Topic | Review proposal | Status |
 | --- | --- | --- | --- |
-| R1 | 云端数据源验证提前 | 阶段 A 就做一次性的云端探测 | 待用户确认（涉及创建临时 AWS 资源） |
-| R2 | 报告重心 | 新闻/公告/监管优先，行情作为参考信息 | 2026-12-09 用户确认；在 `feature/news-sources` 接入 SEC EDGAR 与 Federal Register（BIS） |
-| R3 | 部署形态 | zip 包 Lambda，暂不用容器镜像 | 待用户确认（修改 handoff 首选） |
-| R4 | 密钥存储 | SSM Parameter Store SecureString | 待用户确认 |
-| R5 | 邮件 | 先确认邮箱服务商；倾向 SMTP + 应用专用密码 | 待用户回答邮箱服务商 |
-| R6 | 交易日历 | 方案 B：自己维护年度休市表 | 2026-12-09 用户确认采用方案 A：社区日历库；在 `feature/market-session-calendar` 实现并测试 |
-| R6b | 休市时的行为 | 配置项，默认跳过并记录 | 2026-12-09 用户确认显示休市并跳过该市场时间点；未批准后台通知 |
-| R7 | IaC | AWS SAM | 2026-12-09 用户明确希望使用 AWS CDK，并要求整体功能完成后再考虑部署；SAM 仅保留为评审建议，未采纳 |
-| R8 | 欧洲时段 | 保留，或改为隔夜汇总，或第一版先不做 | 待用户决定 |
-| R9 | 文档结构 | 把现状单独拆出来 | 2026-12-09 用户确认：旧文档改为 Codex kickoff，另建带日期的 Codex 进度交接；见 `docs/handoffs/2026-12-09-codex-progress-handoff.md` |
-| R10 | 关注范围 | 不写死股票，由 `config/watchlist.toml` 配置；主关注上限 10 只 | 2026-12-09 用户确认首批 NVDA、TSLA、AAPL、ANT（Anthropic）、SIE（Siemens）；上限 10 |
-| R11 | 报告形态 | 每个时段一封汇总报告，而不是每只股票一封 | 2026-12-09 用户确认汇总 |
-| R12 | 同行（peer）公司 | 同行只抓 8-K，显示在主股章节里 | 2026-12-09 用户决定暂不做；配置中不预留字段 |
-| R13 | 新闻窗口 | `lookback = "auto"`：从上一美股交易日开盘后 30 分钟起，避免周一和假期后漏信息 | 2026-12-09 在 `feature/news-sources` 实现；跨运行去重（“自上次报告以来”）待 S3 状态功能 |
-| R14 | 德国/欧洲本地来源 | EQS 等法定 Ad-hoc 公告需单独调研免费接口和条款 | 待定；SIE 目前只有新闻稿 RSS，无行情、无法定披露 |
+| R1 | Move cloud source check earlier | One cloud probe in phase A | Awaiting user confirmation; temporary AWS resources involved |
+| R2 | Report priority | News/disclosures/regulation first; quotes as context | Confirmed 2026-12-09; SEC EDGAR and Federal Register/BIS were added on `feature/news-sources` |
+| R3 | Deployment form | Zip Lambda first, no container | Awaiting confirmation at review time; later work uses the approved CDK container plan |
+| R4 | Secret storage | SSM Parameter Store SecureString | Awaiting confirmation at review time |
+| R5 | Email | Confirm provider; prefer SMTP + app password | Provider still requires user decision |
+| R6 | Exchange calendar | Option B in the review | User confirmed option A, a community calendar library, on 2026-12-09 |
+| R6b | Closed-market behavior | Configurable, default skip and record | User confirmed “show closed and skip the checkpoint” on 2026-12-09 |
+| R7 | IaC | AWS SAM | User explicitly chose AWS CDK and to defer deployment; SAM was not adopted |
+| R8 | European checkpoint | Keep, relabel as overnight summary, or defer | Awaiting user decision |
+| R9 | Documentation structure | Separate changing state from stable background | User confirmed a Codex kickoff plus dated progress handoff |
+| R10 | Watchlist | Configuration-driven, maximum 10 primary symbols | User confirmed NVDA, TSLA, AAPL, ANT, and SIE initially; maximum 10 |
+| R11 | Report shape | One consolidated report per checkpoint | User confirmed consolidated reports |
+| R12 | Peer companies | Fetch peer 8-K only | User deferred it; no configuration field reserved |
+| R13 | News window | `lookback = "auto"` from 30 minutes after the previous US open | Implemented on `feature/news-sources`; cross-run deduplication awaited S3 state |
+| R14 | German/European sources | Research free EQS-style statutory disclosures and terms | Open; SIE currently has only press RSS, no quote or statutory source |
 
-## 5. 建议的下一步
+## 5. Suggested next steps
 
-本节保留评审当时的建议；R6/R6b 已由用户于 2026-12-09 确认，当前状态以第 4 节决策表为准。
+This section preserves recommendations from review time; current decisions are in section 4.
 
-1. 用户先确认 R6（日历方案）和 R6b，然后按 `AGENTS.md` 的流程，列出 `feature/market-session-calendar` 的范围、测试计划和提交步骤，获批后再开发。
-2. 用户回答 R5 的邮箱服务商问题（不需要提供任何密码）。
-3. 获得批准后做 R1 的云端数据源探测，再根据结果确定 R2 的报告结构。
-4. R3、R4、R7 在准备 AWS 部署那个 feature 之前确认即可。
+1. Confirm any remaining calendar and closed-market choices, then follow `AGENTS.md` before development.
+2. Confirm the email provider without sharing a password.
+3. If approved, run a cloud-source probe and use its results to finalize report coverage.
+4. Confirm R3, R4, and R7 before the AWS deployment feature.
 
-## 6. 参考
+## 6. References
 
-- 需求与背景：`docs/handoffs/2026-12-09-codex-project-kickoff.md`
-- 代理规则：`AGENTS.md`、`CLAUDE.md`
-- 现有实现说明：`README.md`
-- 官方文档入口见 handoff 第 15 节；本文涉及的价格和限制都须在实施时按当时的官方页面重新核实。
+- Requirements and context: `docs/handoffs/2026-12-09-codex-project-kickoff.md`
+- Agent rules: `AGENTS.md`, `CLAUDE.md`
+- Current implementation guide: `README.md`
+- Official documentation links are in the handoff; prices and service limits must be rechecked against current official pages during implementation.

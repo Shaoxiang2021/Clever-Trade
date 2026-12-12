@@ -1,19 +1,21 @@
-# Clever-Trade 关注清单。只写公开信息，不要放任何密钥、账号或持仓。
-# 修改后运行离线测试；联网核对 SEC CIK 见 README。
+# Clever-Trade watchlist. Store public information only; never put secrets, accounts, or holdings here.
+# Run offline tests after changes; see README for online SEC CIK verification.
 
 version = 1
-max_primary = 10                 # 主关注股票上限，控制运行时间、限流和成本
+max_primary = 10                 # Maximum primary symbols; controls runtime, rate limits, and cost.
 
 [defaults]
-lookback = "auto"                # "auto" = 回看到上一交易日收盘；也可填 1–168 的小时数
+# "auto" starts 30 minutes after the previous US trading day's open, capped at 168 hours.
+# Use a number from 1 to 168 for a fixed window in hours.
+lookback = "auto"
 
-# ---- 主关注股票 -------------------------------------------------------------
-# primary_market：上市主市场（ISO MIC：XNAS、XNYS、XETR），供交易日历使用
-# sec_cik：SEC 公司编号；不在 SEC 申报的公司不填
-# quote_symbol：免费行情源使用的代码；没有可用免费行情时不填
-# feeds：公司官方新闻 RSS/Atom；link_prefix 限制只接受该前缀的链接
-# keywords：用于在监管文件中标出“可能相关”
-# benchmark：对比基准，必须是下方 [market] 里的代码；报告会显示“相对基准”的强弱
+# ---- Primary watchlist symbols ----------------------------------------------
+# primary_market: primary listing market (ISO MIC: XNAS, XNYS, XETR), used by the calendar.
+# sec_cik: SEC company identifier; leave empty for companies that do not file with the SEC.
+# quote_symbol: symbol used by the free quote source; leave empty when no free quote is available.
+# feeds: official company RSS/Atom feeds; link_prefix accepts links only under that prefix.
+# keywords: used to mark potentially relevant regulatory documents.
+# benchmark: comparison benchmark, which must be listed in [market]; reports show relative strength.
 
 [[watch]]
 symbol = "NVDA"
@@ -35,7 +37,7 @@ sec_cik = 1318605
 quote_symbol = "TSLA"
 benchmark = "QQQ"
 keywords = ["Tesla"]
-# 2026-12-09 未找到可用的官方 RSS；重大事件以 SEC 8-K 为准
+# No usable official RSS was found on 2026-12-09; use SEC 8-K filings for material events.
 
 [[watch]]
 symbol = "AAPL"
@@ -57,7 +59,7 @@ sec_cik = 2130357
 quote_symbol = "ANT"
 benchmark = "QQQ"
 keywords = ["Anthropic"]
-# 2026-11 上市；2026-12-09 未找到可用的官方 RSS；重大事件以 SEC 8-K 为准
+# Listed in 2026-11; no usable official RSS was found on 2026-12-09; use SEC 8-K filings for material events.
 
 [[watch]]
 symbol = "SPCX"
@@ -67,21 +69,21 @@ sec_cik = 1181412
 quote_symbol = "SPCX"
 benchmark = "QQQ"
 keywords = ["SpaceX", "Space Exploration Technologies"]
-# 未确认可用的官方 RSS；公司文件使用 SEC EDGAR。
+# No usable official RSS has been confirmed; use SEC EDGAR for company filings.
 
 [[watch]]
 symbol = "SIE"
 name = "Siemens"
 primary_market = "XETR"
 keywords = ["Siemens"]
-# 不在 SEC 申报；本版没有免费德国行情源。法定 Ad-hoc 公告来源（如 EQS）待后续调研。
+# Does not file with the SEC; this version has no free German quote source. Statutory ad-hoc sources such as EQS require further research.
 feeds = [
   { url = "https://press.siemens.com/global/en/rss.xml", publisher = "Siemens Press", link_prefix = "https://press.siemens.com/global/en/" },
 ]
 
-# ---- 大盘与板块参照 ----------------------------------------------------------
-# 用 ETF 作为指数和板块的参照（免费行情源支持）。每次运行的行情请求
-# = 有 quote_symbol 的股票数 + 这里的数量，不能超过免费版每分钟 8 次。
+# ---- Market and sector benchmarks -------------------------------------------
+# ETFs provide index and sector context through the free quote source. Quote requests per run
+# equal the number of stocks with quote_symbol plus this number, and must not exceed eight per minute.
 
 [market]
 benchmarks = [
@@ -90,10 +92,10 @@ benchmarks = [
   { symbol = "SMH", name = "半导体（SMH）" },
 ]
 
-# ---- 监管来源 ----------------------------------------------------------------
+# ---- Regulatory sources ------------------------------------------------------
 
 [regulators.BIS]
-agency = "industry-and-security-bureau"   # Federal Register 机构代码
+agency = "industry-and-security-bureau"   # Federal Register agency code.
 keywords = [
   "semiconductor", "advanced computing", "integrated circuit", "artificial intelligence", "AI",
   "model weights", "supercomputer", "supercomputing", "data center", "datacenter",

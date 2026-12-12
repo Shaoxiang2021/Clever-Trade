@@ -1,90 +1,92 @@
-# Clever-Trade（本地原型）
+# Clever-Trade
 
-这是只读的个人股票信息原型，不连接券商、不下单、不在 AWS 运行；只有在明确加 `--send` 时才会发送邮件。关注哪些股票由 `config/watchlist.toml` 决定（当前：NVDA、TSLA、AAPL、ANT、SPCX、SIE）。每次运行生成**一份汇总**的中文 Markdown 简报和 JSON 证据包，内容来自：公司官方新闻 RSS/Atom、SEC EDGAR 文件元数据、Federal Register 上的 BIS（出口管制）文件，以及可选的 Twelve Data 1 分钟行情。没有模型判断、欧洲/美国市场联动分析或当天涨跌预测。
+Clever-Trade is a read-only personal stock-information assistant that runs locally or through an AWS deployment. It does not connect to a broker or place orders. Local email delivery requires the `--send` flag. The watchlist is defined in `config/watchlist.toml` (currently NVDA, TSLA, AAPL, ANT, SPCX, and SIE). Each run creates one consolidated Chinese Markdown brief and a JSON evidence pack from official company RSS/Atom feeds, SEC EDGAR filing metadata, BIS export-control documents on the Federal Register, and optional one-minute Twelve Data quotes. The prototype does not make model-based judgments, analyze Europe/US market linkages, or predict the day's price direction.
 
-## 本地运行
+## Run locally
 
-开发和检查分开：
-- **开发**：本机的 `.venv`，只用来手动运行简报、发测试邮件，以及编辑器的自动补全。它只装 `requirements.txt` 里的依赖，随时可以删掉重建。
-- **检查**：`scripts/check.sh` 在固定版本的容器里运行全部测试和安全检查，GitHub CI 运行的就是这个脚本。它不使用 `.venv`，也看不到 `.env`、`data/` 和 `reports/`。只需要安装 Docker。
+Development and verification are separate:
+
+- **Development:** the local `.venv` is for manually running briefs, sending test email, and editor completion. It contains only the dependencies in `requirements.txt` and can be rebuilt at any time.
+- **Verification:** `scripts/check.sh` runs all tests and security checks in a pinned container. GitHub CI runs the same script. It does not use `.venv` and cannot see `.env`, `data/`, or `reports/`. Docker is the only local prerequisite.
 
 ```bash
-# 开发环境（需要 Python 3.12 和 uv：sudo snap install astral-uv --classic）
+# Development environment (Python 3.12 and uv are required:
+# sudo snap install astral-uv --classic)
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
 .venv/bin/python -m clever_trade --mode demo
 .venv/bin/python -m clever_trade --mode live
 
-# 检查（和 CI 完全相同）
-scripts/check.sh            # 全部，约 1–2 分钟
-scripts/check.sh test       # 只跑测试；另有 python、node、secrets、image
+# Verification (the same checks as CI)
+scripts/check.sh            # everything, about 1–2 minutes
+scripts/check.sh test       # tests only; python, node, secrets, and image are also available
 ```
 
-`.venv` 出问题时直接重建：`rm -rf .venv`，然后重新运行上面两条 uv 命令。检查用到的镜像和缓存可以用 `docker image prune` 和 `docker volume rm clever-trade-pip-cache clever-trade-npm-cache clever-trade-trivy-cache` 清理。
+If `.venv` becomes unusable, rebuild it with `rm -rf .venv` and rerun the two `uv` commands above. Images and caches used by verification can be removed with `docker image prune` and `docker volume rm clever-trade-pip-cache clever-trade-npm-cache clever-trade-trivy-cache`.
 
-`demo` 不联网，所有数据都是虚构测试样本，**不可用于交易**。`live` 按配置访问各官方来源；某个来源未配置、缺少 key 或访问失败时，报告仍会生成，并分别写明“未配置”“不可用”或“无法判断”，不会写成“没有新闻”。输出保存在被 Git 忽略的 `reports/`，每次运行创建新的 `.md` 和 `.json` 文件，不覆盖旧报告。用 `--output-dir` 改变输出目录，用 `--config` 指定其他配置文件。
+`demo` never uses the network; all data is fictional test data and **must not be used for trading**. `live` accesses the configured official sources. If a source is not configured, lacks a key, or fails, the report is still generated and says “未配置”, “不可用”, or “无法判断” as appropriate; it never turns a collection failure into “no news”. Output is written to the Git-ignored `reports/` directory. Every run creates new `.md` and `.json` files without overwriting older reports. Use `--output-dir` to change the output directory and `--config` to select another configuration file.
 
-## 关注清单配置
+## Watchlist configuration
 
-`config/watchlist.toml` 只写公开信息（股票代码、SEC CIK、官方 feed 地址、关键词），**不要放任何密钥、账号或持仓**。文件内有逐项注释。加载时会严格校验：未知字段、重复的代码或 CIK、不支持的市场代码、非 https 或没有限定路径前缀的 feed、超过 `max_primary`（当前 10）的条目，都会直接报错。
+`config/watchlist.toml` contains public information only (symbols, SEC CIKs, official feed URLs, and keywords). **Do not put secrets, account data, or holdings there.** The file contains item-by-item comments. Loading performs strict validation: unknown fields, duplicate symbols or CIKs, unsupported market codes, non-HTTPS feeds or feeds without a restricted path prefix, and more than `max_primary` entries (currently 10) cause an immediate error.
 
 ```bash
 .venv/bin/python -m clever_trade --mode check-config
 ```
 
-`check-config` 打印配置摘要；设置了 `SEC_USER_AGENT` 时，还会用 SEC 官方的代码对照表核对每个 CIK。
+`check-config` prints a configuration summary. When `SEC_USER_AGENT` is set, it also checks every CIK against the SEC's official company index.
 
-新闻窗口默认 `lookback = "auto"`：从**上一个美股交易日开盘后 30 分钟**（即前一交易日最后一次报告的时间）到现在。连续交易日之间没有空档，周末和假期自动放宽，最长 168 小时。临时可用 `--lookback-hours 72` 覆盖（1–168）。
+The default news window is `lookback = "auto"`: from **30 minutes after the previous US trading day's open** (the time of the previous report) through now. There is no gap between consecutive trading days; weekends and holidays are expanded automatically, up to 168 hours. Temporarily override it with `--lookback-hours 72` (1–168).
 
-## 本地密钥：`.env`
+## Local secrets: `.env`
 
-本地开发时，所有密钥和联系人都放在仓库根目录的 `.env` 里。该文件已被 Git 忽略，**不要提交，也不要贴到聊天里**：
+During local development, keep all secrets and contact details in `.env` at the repository root. Git ignores this file. **Do not commit it or paste it into chat:**
 
 ```bash
 cp .env.example .env
 chmod 600 .env
-# 用编辑器填写 SEC_USER_AGENT 和（可选）TWELVE_DATA_API_KEY
+# Use an editor to fill in SEC_USER_AGENT and, optionally, TWELVE_DATA_API_KEY.
 ```
 
-`live` 和 `check-config` 启动时会自动读取 `.env`：系统中已设置的同名环境变量优先；值为空的行会被忽略；任何值都不会被打印或写进报告。这只是本地开发方案；上云后改用 AWS 的密钥存储（如 SSM Parameter Store），届时另行设计。
+`live` and `check-config` load `.env` at startup. An environment variable already set in the process takes precedence. Empty lines are ignored, and values are kept out of reports and terminal output. Lambda loads its credentials from AWS Systems Manager Parameter Store.
 
-## 邮件
+## Email
 
-报告可以作为邮件发送：标题汇总公告、SEC 文件和可能相关监管文件的条数，以及是否有来源失败；正文是 HTML 加纯文本，附件是 JSON 证据包。正文末尾附有一段“交给 ChatGPT 分析”的说明：把 JSON 附件上传到 ChatGPT 并粘贴这段说明，就能让它读原文并区分事实与推断。默认**不发送**。
+Reports can be sent by email. The subject summarizes company releases, SEC filings, potentially relevant regulatory documents, and source failures. The body contains both HTML and plain text, and the JSON evidence pack is attached. It ends with an optional “交给 ChatGPT 分析” instruction: upload the JSON attachment to ChatGPT with that instruction so it can read the evidence and distinguish facts from inferences. Sending is **disabled by default**.
 
 ```bash
-.venv/bin/python -m clever_trade --mode live --email-dry-run   # 只生成 reports/*.eml 预览，可用邮件客户端打开
-.venv/bin/python -m clever_trade --mode demo --send            # 发送一封虚构的演示邮件，用于测试
-.venv/bin/python -m clever_trade --mode live --send            # 发送真实简报
+.venv/bin/python -m clever_trade --mode live --email-dry-run   # create reports/*.eml only; open it in a mail client
+.venv/bin/python -m clever_trade --mode demo --send            # send one fictional demo email for testing
+.venv/bin/python -m clever_trade --mode live --send            # send a real brief
 ```
 
-`--send` 需要在 `.env` 里填写 `SMTP_USER`、`SMTP_APP_PASSWORD`、`MAIL_TO`（见 `.env.example`）。Gmail 要先开启两步验证，再生成“应用专用密码”，**不要使用登录密码**。邮件只发给 `MAIL_TO`。每份报告发送成功后会写一个 `reports/*.sent` 标记，同一份报告不会重复发送。“Email sent” 只表示 SMTP 服务器已接受；是否进了收件箱，或者被分到垃圾邮件，需要你在邮箱里确认。发送失败时退出码为 3。
+`--send` requires `SMTP_USER`, `SMTP_APP_PASSWORD`, and `MAIL_TO` in `.env` (see `.env.example`). For Gmail, enable two-step verification and create an application-specific password; **do not use the account login password**. Email is sent only to `MAIL_TO`. After a successful send, the program writes a `reports/*.sent` marker, so the same report is not sent twice. “Email sent” means only that the SMTP server accepted the message; check the mailbox to confirm delivery and spam-folder placement. A send failure exits with code 3.
 
-## 去重：已经发过的条目
+## Deduplication: previously sent items
 
-同一天的几封简报回看窗口有重叠。为了不让同一份文件反复“当作新消息”出现，程序会记住**已经通过邮件发送过的条目**（按原文链接识别）：
+Briefs on the same day have overlapping lookback windows. To avoid presenting the same filing repeatedly as a new item, the program remembers **items successfully sent by email**, identified by their source URL:
 
-- 记录保存在 `data/state/seen.json`（Git 忽略），超过 30 天的记录自动清理。可用 `--state-file` 指定其他位置。
-- 只有 `live --send` **发送成功**后才写入记录。普通 `live`、`--email-dry-run`、`demo` 和发送失败都不会写入，所以预览不会让正式邮件里的条目变成“已报告”。
-- 报告里不删除任何条目：每节先列新条目，此前已报告的折叠在后面，并注明首次报告时间。概览表显示“N 条（新 X）”，**邮件标题只统计新条目**。
-- 记录文件损坏或无法读取时，本次全部按新条目处理并照常发送，报告开头会注明“去重记录无法读取”；下一次成功发送会写回一个正常的记录文件。
+- Records are stored in `data/state/seen.json` (Git-ignored) and entries older than 30 days are removed automatically. Use `--state-file` to select another path.
+- Records are written only after a successful `live --send`. Normal `live`, `--email-dry-run`, `demo`, and failed sends do not write them, so previews do not mark items as reported in a real email.
+- Reports never delete items: each section lists new items first, then collapses previously reported items and shows their first-report time. The overview says “N 条（新 X）”; **the email subject counts only new items**.
+- If the state file is corrupt or unreadable, all items are treated as new and the report is sent normally. The report says “去重记录无法读取”, and the next successful send writes a valid state file.
 
-## 数据来源
+## Data sources
 
-| 来源 | 内容 | 说明 |
+| Source | Content | Notes |
 | --- | --- | --- |
-| 公司官方 RSS/Atom | 新闻稿标题、时间、链接 | 只接受配置中 `link_prefix` 下的链接。Apple 的 Atom 只有更新时间，报告会注明首次发布可能更早。TSLA、ANT 在 2026-12-09 未找到可用的官方 RSS，以 SEC 8-K 为准 |
-| [SEC EDGAR](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) | 白名单内的表单：8-K、10-Q、10-K、NT 10-Q/10-K、3、4、144、S-3、424B*、13D/13G | 只用元数据，不读正文。8-K 事项编号按固定表翻译成中文（如 2.02 财报、5.02 高管变动） |
-| [Federal Register](https://www.federalregister.gov/developers/documentation/api/v1) | BIS 发布的全部文件 | 按发布日期（仅精确到日）。区分正式规则、拟议规则和通知；不删除任何文件，只把命中关键词或提及关注公司的标为“⚑ 可能相关” |
-| Twelve Data（可选） | 最新成交、昨收、开盘、日内和 52 周区间；大盘与板块 ETF | 见下文；SIE 没有免费德国行情源 |
+| Official company RSS/Atom | Release titles, times, and links | Only links under the configured `link_prefix` are accepted. Apple's Atom feed has update times only, so the report notes that the first publication may be earlier. No usable official RSS was found for TSLA or ANT on 2026-12-09; use SEC 8-K filings as the fallback. |
+| [SEC EDGAR](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) | Allow-listed forms: 8-K, 10-Q, 10-K, NT 10-Q/10-K, 3, 4, 144, S-3, 424B*, and 13D/13G | Metadata only; filing bodies are not fetched. 8-K item codes are rendered with fixed Chinese labels, such as 2.02 for earnings and 5.02 for an executive change. |
+| [Federal Register](https://www.federalregister.gov/developers/documentation/api/v1) | All BIS documents | Dates have day-level precision only. Final rules, proposed rules, and notices are distinguished. Nothing is deleted; keyword matches or company mentions are marked “⚑ 可能相关”. |
+| Optional Twelve Data | Latest trade, previous close, open, intraday and 52-week ranges, plus market and sector ETFs | See below. There is no free German quote source for SIE. |
 
-SEC 要求请求头声明联系人，填在下一节的本地 `.env` 里即可；未设置时 SEC 部分会标为“不可用”。该值只用于 HTTP 请求头，不会写入报告、证据包或来源状态。SEC 的访问频率上限是每秒 10 次，本程序每次运行每家公司只请求一次。
+The SEC requires a contact identity in the request header; put it in the local `.env` described below. If it is missing, the SEC section is marked “不可用”. It is used only in the HTTP request header and is not written to reports, evidence packs, or source status. The SEC rate limit is 10 requests per second; this program requests each company once per run.
 
-SIE（西门子）不在 SEC 申报；它的法定 Ad-hoc 公告（例如 EQS）尚未接入，目前只有新闻稿 RSS。
+SIE (Siemens) does not file with the SEC. Its statutory ad-hoc announcements, such as EQS disclosures, are not connected yet; only the press RSS feed is currently available.
 
-## 三个本地采集时间点
+## Three local collection checkpoints
 
-目前只计算计划时间、支持你在对应时间手动运行；**不会在后台自动触发**。德国基准是 Xetra 常规交易 09:00 开盘，不代表 Scalable 实际路由的交易场所或 Xetra 的扩展零售时段。美股基准是 Nasdaq 常规交易 09:30 美东时间。计划会按两地夏令时、休市和提前收盘日期换算到德国时间；休市时显示“休市”并跳过该市场的时间点。
+Use `--mode plan` to view the three checkpoints and `--mode live --checkpoint` to collect a report manually. Scheduled runs use EventBridge Scheduler in the AWS deployment. The German reference is the Xetra regular-session open at 09:00, not necessarily the venue routed by Scalable or Xetra's extended retail session. The US reference is the Nasdaq regular-session open at 09:30 Eastern Time. Plans account for daylight-saving differences, holidays, and early closes in both markets; a closed market is shown as “休市” and its checkpoint is skipped.
 
 ```bash
 .venv/bin/python -m clever_trade --mode plan
@@ -92,43 +94,44 @@ SIE（西门子）不在 SEC 申报；它的法定 Ad-hoc 公告（例如 EQS）
 .venv/bin/python -m clever_trade --mode plan --date 2026-11-26
 ```
 
-三个时间点的代码分别是 `xetra_after_open`（德国开盘后 30 分钟）、`us_before_open`（美股开盘前 30 分钟）和 `us_after_open`（美股开盘后 30 分钟）。在计划时间前后 5 分钟内，可以这样手动采集并给报告打标记：
+The checkpoint codes are `xetra_after_open` (30 minutes after the German open), `us_before_open` (30 minutes before the US open), and `us_after_open` (30 minutes after the US open). Within five minutes before or after a planned time, manually collect and label a report with:
 
 ```bash
 .venv/bin/python -m clever_trade --mode live --checkpoint us_before_open
 ```
 
-超出窗口或该市场休市时，命令会在联网前拒绝打标，不会把任意时间的运行伪装成预定采集。报告和 JSON 证据包同时记录计划时间、实际运行开始时间和日历来源；当前尚未单独记录请求完成时间。未指定 `--checkpoint` 的 `live` 仍可随时手动运行，但报告会注明它不是预设时间点。Nasdaq 日历在所用库中映射到 XNYS 的美国股票常规交易日历；临时停市、日历修订和交易所特别安排，仍须以 [Nasdaq 官方日历](https://www.nasdaq.com/market-activity/stock-market-holiday-schedule)及 [Deutsche Börse 官方日历](https://cashmarket.deutsche-boerse.com/cash-en/trading/trading-calendar-and-trading-hours)的最新公告为准。
+Outside that window, or when the market is closed, the command rejects the checkpoint before making network requests. Reports and JSON evidence packs record the planned time, actual run start, and calendar source; request completion time is not yet recorded separately. A `live` run without `--checkpoint` can still be started at any time, but the report says that it is not one of the preset checkpoints. The Nasdaq calendar is mapped to the XNYS US equities calendar in the selected library. Temporary closures, calendar revisions, and special exchange arrangements must still be checked against the latest [Nasdaq holiday calendar](https://www.nasdaq.com/market-activity/stock-market-holiday-schedule) and [Deutsche Börse trading calendar](https://cashmarket.deutsche-boerse.com/cash-en/trading/trading-calendar-and-trading-hours).
 
-## 云部署（AWS）
+## Cloud deployment (AWS)
 
-可以部署到 AWS，每天三个时间点自动发简报，并且每 5 分钟检查关注股票的 SEC 8-K 和 Form 4，有新文件才发一封短邮件。架构是 Lambda 容器加 EventBridge Scheduler，预计每月 €0.1–0.5。设计见 [docs/plans/2026-12-11-cloud-deployment-plan.md](docs/plans/2026-12-11-cloud-deployment-plan.md)，操作步骤见 [docs/deployment.md](docs/deployment.md)，安全检查见 [docs/security.md](docs/security.md)。
+The prototype can be deployed to AWS to send briefs at the three daily checkpoints and check SEC 8-K and Form 4 filings every five minutes, sending a short email only when new files are found. The design uses a Lambda container and EventBridge Scheduler, with an estimated monthly cost of €0.1–0.5. See the [cloud deployment plan](docs/plans/2026-12-11-cloud-deployment-plan.md), [deployment guide](docs/deployment.md), and [security checks](docs/security.md).
 
-本地也可以预览 SEC 即时提醒（默认只生成 .eml 预览，不发信）：
+SEC alert previews can also be generated locally (no email is sent by default):
 
 ```bash
 .venv/bin/python -m clever_trade.alerts --output-dir reports
 ```
 
-## 可选：行情与价格背景
+## Optional: quotes and price context
 
-如需行情，自己在 [Twelve Data](https://twelvedata.com/pricing) 注册免费 Basic 账户，把 API key 填进本地 `.env` 的 `TWELVE_DATA_API_KEY`，**不要发到聊天、写进仓库或放进报告**。
+For quote data, create a free Basic account at [Twelve Data](https://twelvedata.com/pricing), put the API key in `TWELVE_DATA_API_KEY` in the local `.env`, and **never send it in chat, commit it, or put it in a report**.
 
-每只股票显示：最新价、**较昨收涨跌幅**、**开盘跳空**（开盘价相对昨收）、日内区间和 52 周区间。涨跌幅和跳空由程序用昨收自己计算，不直接用供应商给的百分比。
+For each stock the program shows the latest price, **change from the previous close**, **opening gap** (open versus previous close), the intraday range, and the 52-week range. The program calculates the percentage change and gap from the previous close instead of trusting a provider percentage.
 
-**大盘与板块**：`config/watchlist.toml` 的 `[market]` 列出作为参照的 ETF（默认 QQQ 纳指 100、SPY 标普 500、SMH 半导体），每只股票可以用 `benchmark` 指定对比哪一个（默认 NVDA 对比 SMH，TSLA、AAPL、ANT 对比 QQQ）。报告里的“**相对基准**”= 个股较昨收涨跌幅 − 基准较昨收涨跌幅，单位是百分点。只有两者都有行情、并且交易状态相同（都在交易或都已收盘）时才计算，否则写“不可比”。它只是参考，不构成交易信号。
+**Market and sector context:** `[market]` in `config/watchlist.toml` lists reference ETFs (by default QQQ for Nasdaq 100, SPY for the S&P 500, and SMH for semiconductors). Each stock can set `benchmark` to choose one (NVDA defaults to SMH; TSLA, AAPL, and ANT default to QQQ). “相对基准” in the report equals the stock's change from the previous close minus the benchmark's change, in percentage points. It is calculated only when both quotes are available and have the same trading state; otherwise it is “不可比”. This is context only, not a trading signal.
 
-限制：
-- 免费版**没有盘前和盘后数据**。“美股开盘前”那封显示的是上一交易日收盘；“开盘跳空”要到开盘后才有意义。
-- 美股收盘时，行情明确标为“上一交易时段的数据，非实时”。交易时段内超过 20 分钟没有更新，会标为不新鲜。
-- 免费美国数据只覆盖部分无需额外交易所许可的场所（据供应商说明约占美国总成交量的 5%）。所以成交量**不是全市场成交量**，也**不能**和平均成交量比较，程序不计算相对成交量；价格也不是可成交报价。使用前请核对 [Twelve Data 的覆盖说明](https://support.twelvedata.com/en/articles/9935903-us-stock-market-data)和账户条款。
+Limitations:
 
-免费 Basic 账户每分钟 8 次请求。每次运行的请求数 = 有 `quote_symbol` 的股票数 + `[market]` 里的 ETF 数（当前 4 + 3 = 7）。超过 8 时，加载配置就会报错，不会等到运行时才失败。
+- The free plan has **no pre-market or after-hours data**. The “美股开盘前” brief shows the previous close; the opening gap becomes meaningful only after the open.
+- At the US close, the quote is explicitly marked “上一交易时段的数据，非实时”. During a session, an update older than 20 minutes is marked stale.
+- Free US data covers only some venues that do not require additional exchange licenses (the provider says about 5% of total US volume). Volume is therefore **not total-market volume** and cannot be compared with average volume; the program does not calculate relative volume, and the price is not an executable quote. Check [Twelve Data's coverage description](https://support.twelvedata.com/en/articles/9935903-us-stock-market-data) and the account terms before use.
 
-程序只展示标题、文件类型、发布时间和来源链接；外部标题按不可信文本处理（转义 Markdown），不自动确认正文中的事实，也不会判为利好或利空。
+The free Basic account permits eight requests per minute. The default watchlist uses all eight: five stocks with `quote_symbol` and three ETFs in `[market]`. Configuration loading rejects a count above eight.
 
-本版没有自动定时调度、IaC 或 AWS 部署；这些需要后续 feature 分别实现与验收。任何报告均不构成投资建议。
+The program displays only titles, filing types, publication times, and source links. External titles are treated as untrusted text and escaped for Markdown; the program does not confirm claims from a body it has not read or label them positive or negative.
 
-## 许可证
+No report is investment advice.
 
-Clever-Trade 的项目代码采用 [PolyForm Noncommercial 1.0.0](LICENSE)。个人非商业使用可按条款免费进行。商用需另行获得版权人 Shaoxiang Tan 的授权。第三方依赖和数据遵循各自的许可及使用条款。
+## License
+
+Clever-Trade's project code is licensed under [PolyForm Noncommercial 1.0.0](LICENSE). Personal non-commercial use is free under its terms. Commercial use requires separate authorization from copyright holder Shaoxiang Tan. Third-party dependencies and data remain subject to their own licenses and terms of use.
