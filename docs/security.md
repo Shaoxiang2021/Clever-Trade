@@ -21,7 +21,7 @@ Checks run on every PR, before each deployment, and every Monday on the default 
 
 After the `dev` deployment and smoke test succeed, `Audit staging with Prowler` checks the real AWS configuration. The scope is one data bucket and two unversioned Lambda functions in `CleverTrade-Staging` in `eu-central-1`. The first version checks S3 bucket-level public-access blocking and default encryption, Lambda resource policies, public function URLs, and the four bucket-level public-access protection settings expected by CDK.
 
-GitHub uses the separate `clever-trade-audit-staging` OIDC role. The collector reads expected resources from the staging stack and sends configuration-read requests only for those resources. Pinned upstream Prowler rules evaluate the configuration in a network-disabled container; the container needs no AWS credentials.
+GitHub uses the separate `clever-trade-audit-staging` OIDC role. The collector reads expected resources from the staging stack and sends configuration-read requests only for those resources. The network-disabled container uses the pinned Prowler image's non-root user and reads the private configuration snapshot from standard input. The container needs no AWS credentials.
 
 - **Findings:** the GitHub Actions summary keeps the corresponding check result. Deployment is retained and the scan currently runs in report-only mode.
 - **Insufficient permissions, missing configuration, or missing results:** the scan job fails and marks the audit incomplete. The failed step log and job summary show the stage and a sanitized reason. A function that exists without a function URL is shown as `NOT CONFIGURED`.

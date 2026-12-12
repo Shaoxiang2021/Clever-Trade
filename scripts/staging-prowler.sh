@@ -32,12 +32,18 @@ fi
 image="$(cat scripts/prowler-image.txt)"
 : > "$public_report"
 status=0
-docker run --rm --network none --user "$(id -u):$(id -g)" \
-  --entrypoint /home/prowler/.venv/bin/python \
+# The pinned image's non-root user owns the Prowler virtual environment.
+# Pass the private snapshot over stdin so the image user needs no host file permissions.
+docker run --rm --interactive --network none --entrypoint /bin/sh \
   --mount "type=bind,src=$PWD/scripts/staging_audit.py,dst=/audit.py,readonly" \
-  --mount "type=bind,src=$snapshot,dst=/snapshot.json,readonly" \
-  --mount "type=bind,src=$public_report,dst=/public.md" \
-  "$image" /audit.py evaluate /snapshot.json --summary /public.md > "$scratch/diagnostics" 2>&1 || status=$?
+  "$image" -ec '
+    umask 077
+    report="$(mktemp)"
+    status=0
+    /home/prowler/.venv/bin/python /audit.py evaluate /dev/stdin --summary "$report" >&2 || status=$?
+    cat "$report"
+    exit "$status"
+  ' < "$snapshot" > "$public_report" 2> "$scratch/diagnostics" || status=$?
 if [[ "$status" -eq 0 && -s "$public_report" ]]; then
   cat "$public_report" >> "$summary"
   exit 0
