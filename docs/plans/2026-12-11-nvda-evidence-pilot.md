@@ -1,50 +1,50 @@
-# NVDA 财报与指引：ChatGPT 证据包本地对照实验
+# NVDA earnings and guidance: local ChatGPT evidence-pack comparison
 
-2026-12-11 记录。当前交付为实验方案。A/B 附件、ChatGPT 回答和评估结果均待生成。
+Recorded on 2026-12-11. The current deliverable is an experiment plan. The A/B attachments, ChatGPT answers, and evaluation results have not yet been generated.
 
-## 要解决的问题
+## Problem to solve
 
-用户先读中文简报，再按需去 TradingView 看走势，交易由用户手动决定。最耗时间的一步是找到本次披露的原文，再翻出公司此前对**同一财季、同一指标**的说法。希望一份 JSON 就能让 ChatGPT 解释变化、引用证据，并指出还有什么无法判断。
+The user first reads the Chinese brief and then checks the chart in TradingView when needed; trading decisions remain manual. The most time-consuming step is finding the original disclosure and then finding what the company said earlier about the **same fiscal quarter and metric**. The goal is for one JSON file to let ChatGPT explain changes, cite evidence, and identify what still cannot be determined.
 
-当前 [JSON 输出](../../clever_trade/reporting.py)直接序列化报告。[SEC 采集器](../../clever_trade/filings.py)记录文件类型、事项代码、接收时间和链接，公司 RSS 主要保留标题和链接。附件能帮助发现新文件，回答“管理层具体改了什么”还依赖 ChatGPT 自行找到正文和历史参照。
+The current [JSON output](../../clever_trade/reporting.py) serializes the report directly. The [SEC collector](../../clever_trade/filings.py) records form type, item code, acceptance time, and URL, while the company RSS collector mostly preserves titles and links. Attachments can help discover new filings, but answering “what exactly did management change?” still requires ChatGPT to find the body and historical comparison itself.
 
-**实验问题**：给同一个模型补充可核对的原文和可比的旧披露，能否提高关键事实的准确性、减少错比，或明显缩短人工核对时间？单个案例用于发现价值和错误，保留功能前还要复验。
+**Experiment question:** Does giving the same model checkable source text and a comparable earlier disclosure improve key-fact accuracy, reduce mismatched comparisons, or noticeably reduce manual verification time? One case is for finding value and errors; the result must be replicated before retaining the feature.
 
-## 第一轮交付
+## First-round deliverable
 
-选一组真实的 NVDA 历史财报披露，记录目标财季、信息截止时间和材料清单。优先从 [NVIDIA 季度业绩页](https://investor.nvidia.com/financial-info/quarterly-results/default.aspx) 与 [SEC EDGAR](https://www.sec.gov/about/developer-resources) 找业绩公告、适用的 8-K 附件和上一份可比指引。只使用截止时已公开的版本，保留官方链接、文件日期与章节或表格位置。
+Select one real historical NVDA earnings disclosure, record the target fiscal quarter, information cutoff, and material list. Prefer the [NVIDIA quarterly results page](https://investor.nvidia.com/financial-info/quarterly-results/default.aspx) and [SEC EDGAR](https://www.sec.gov/about/developer-resources) for the earnings release, applicable 8-K exhibits, and the previous comparable guidance. Use only versions public by the cutoff, retaining official links, document dates, and section or table locations.
 
-| 产物 | 内容 |
+| Deliverable | Content |
 | --- | --- |
-| A：现有格式 JSON | 按当前报告结构提供该历史案例当时可得的标题、文件元数据、链接和来源状态。注明是历史重建还是已有归档，未保存的当时行情或采集状态留作未知。 |
-| B：增强 JSON | 沿用 A 的公司、披露窗口、行情和来源状态。增加下表所列的本次及历史证据。旧披露标为比较背景，避免被当作本轮新消息。 |
-| 共用提示词 | 两组使用同一份可复制的中文问题，见下节。 |
-| 核对底稿 | 实验者提前按原文记下关键事实、可接受的比较和无法判断之处。底稿留给评估者，避免把答案写进提示词。 |
+| A: current-format JSON | Provide the titles, filing metadata, links, and source statuses available at the time of the historical case under the current report structure. State whether the case is reconstructed or archived; mark unavailable historical quote or collection state as unknown. |
+| B: enhanced JSON | Keep A's company, disclosure window, quote, and source status. Add the current and historical evidence listed below. Mark older disclosures as comparison context so they are not mistaken for new news. |
+| Shared prompt | Use the same copyable Chinese question for both groups; see the next section. |
+| Verification worksheet | Before seeing the answers, record key facts, acceptable comparisons, and unknowns from the original documents. Keep it for the evaluator so answers are not embedded in the prompt. |
 
-| B 需要表达什么 | 最少要带的信息 |
+| What B must express | Minimum information |
 | --- | --- |
-| 一条事实从何而来 | 包内唯一证据编号、披露主体、原始 URL、文件标识、发布时刻或日期、原文短摘录、章节或表格行。只有标题时标明读取范围。 |
-| 两条记录能否比较 | 指标、目标财季、币种、单位、会计口径、实际值或指引、上下限或原始表述。保留本次和此前证据编号、比较理由；无法配对时记录原因。 |
-| 何时可知、有何缺口 | 执行截止时间、时间精度、已覆盖及缺失材料。区分首次披露、修订、系统首次发现和首次发给用户；历史记录无法还原的字段明确标为未知。 |
+| Source of a fact | Unique evidence ID, disclosing entity, original URL, document identifier, publication time or date, short source excerpt, and section or table row. If only a title is available, state the reading scope. |
+| Whether two records are comparable | Metric, target fiscal quarter, currency, unit, accounting basis, actual or guidance value, range or original wording. Keep current and earlier evidence IDs and the reason for comparison; record why a pair cannot be made. |
+| When it was knowable and what is missing | Execution cutoff, time precision, covered and missing materials. Distinguish first disclosure, revision, first system discovery, and first user delivery; mark fields that cannot be reconstructed as unknown. |
 
-举例：本次发布第二季实际营收及第三季首次指引，此前给过第二季指引。可比较“第二季实际值与第二季原指引”；第三季首次指引单列。如果没有同一目标财季的前值，不得据此标成“上调”。没有市场一致预期数据时，也无法判断是否超出市场预期。同一公司发布的 IR 新闻稿和 SEC 附件若内容相同，应关联到同一事件。
+Example: the current release contains actual second-quarter revenue and first guidance for the third quarter, while an earlier release gave second-quarter guidance. Compare actual second-quarter revenue with the original second-quarter guidance; list first third-quarter guidance separately. Without an earlier value for the same target quarter, do not call the change an “increase”. Without consensus data, do not claim that the result beat expectations. If the IR release and SEC exhibit contain the same content, associate them with one event.
 
-## 用户怎样测试
+## User test procedure
 
-用同一个 ChatGPT 模型，在两个全新对话中分别上传 A 和 B。两次都关闭联网，使用相同设置和下面同一段提示，只上传该组附件。保留模型名称和未经编辑的两份回答。实验者收到回答后逐项与核对底稿和官方原文比对。
+Use the same ChatGPT model in two new conversations, uploading A and B separately. Disable browsing in both conversations, use identical settings and the same prompt below, and upload only that group's attachments. Record the model name and the two unedited answers. Compare each answer with the worksheet and official source text.
 
 > 请仅依据附件，用中文告诉我本次披露最值得关注的变化。列出本次与此前可比的指标、数值、单位和财季，给出附件中可用的原文定位或链接。说明哪些是公司披露的事实，哪些是你对影响的推断。指出还缺什么证据、下一次看什么能验证。缺少原文或可比数据时请明确写出。请勿给出买卖建议。
 
-## 怎样决定是否值得保留
+## Retention decision
 
-逐条记录“问题、A 回答、B 回答、原文位置、判定”。检查关键变化是否遗漏，数字、单位和财季是否正确，引用能否定位支持结论的原文，材料不足时是否仍给出无依据的方向判断。读者可以另记核对一条结论需要几次打开文件；这能反映即使两份回答都答对，B 是否仍节省了时间。
+Record “question, A answer, B answer, source location, verdict” for each item. Check that key changes are not omitted, numbers, units, and fiscal quarters are correct, citations locate the supporting source, and insufficient evidence does not produce an unsupported directional conclusion. Optionally record how many file openings are needed to verify each conclusion; this shows whether B saves time even when both answers are correct.
 
-- **继续验证**：B 补出了可核实的重要变化、避免了 A 的实质错误，或使同样准确的回答明显更易复核。再用“维持指引”“首次给出新季度指引”“缺少前次可比值”等历史案例复验。
-- **调整后重测**：B 引入错配财季、错引数字、把公司说法当作独立佐证等错误。先定位到具体字段、配对规则或提示语，再用同一案例复测。
-- **停止扩展**：若复验仍无稳定收益，只保留已证明能改善核对的字段。想单独测试提示词时，固定 JSON 后再比较提示词版本。
+- **Continue validation:** B adds a material, verifiable change, avoids a substantive A error, or makes an equally accurate answer materially easier to verify. Retest with cases such as maintained guidance, first guidance for a new quarter, and a missing prior comparable value.
+- **Retest after adjustment:** B introduces a mismatched quarter, misquotes a number, or treats a company statement as independent corroboration. Locate the field, pairing rule, or prompt wording and retest the same case.
+- **Stop expanding:** if repeated tests show no stable benefit, keep only fields proven to improve verification. To test prompts separately, freeze the JSON and compare prompt versions afterward.
 
-## 后续候选与边界
+## Future candidates and boundaries
 
-优先根据实验错误决定扩展顺序。可选方向包括用 [SEC Company Facts](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) 核对历史实际值；为德国早报补 [Siemens Ad-hoc 法定披露](https://www.siemens.com/de-de/company/investor-relations/ad-hoc-releases/)；将现有 BIS 采集已读取的摘要、文件编号和适用范围带入 JSON，并保留发布日期的真实精度。接入新来源前单独核验读取方式、使用条件和覆盖范围。
+Use experiment errors to prioritize extensions. Candidates include using [SEC Company Facts](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) to check historical actuals, adding [Siemens statutory ad-hoc disclosures](https://www.siemens.com/de-de/company/investor-relations/ad-hoc-releases/) to the German morning brief, and carrying already-read BIS summaries, document IDs, and applicability into JSON while preserving publication-date precision. Verify collection method, terms of use, and coverage separately before adding a source.
 
-实验在本地进行，由用户手动上传附件。分支为 `feature/nvda-evidence-pilot`，如后续决定集成，PR 目标为 `dev`。本轮 AWS 增量费用为零，无需付费模型 API、实盘行情订阅或真实发信。待用户带回 A/B 回答后，再记录实际收益和取舍。
+The experiment runs locally, with the user uploading attachments manually. The branch is `feature/nvda-evidence-pilot`; if integration is later approved, the PR target is `dev`. Incremental AWS cost is zero; no paid model API, live-market subscription, or real email is required. Record actual benefits and trade-offs after the user returns the A/B answers.
