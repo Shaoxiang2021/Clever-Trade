@@ -1,427 +1,300 @@
-# Clever-Trade 项目启动记录（Codex）
+# Clever-Trade project kickoff record (Codex)
 
-> 本文是 2026-12-09 项目启动时的历史快照；其中“当前状态”不再代表最新进度。后续实施前请先读 `AGENTS.md`，再检查仓库、PR 和最新的进度交接。
+> This is a historical snapshot from the project kickoff on 2026-12-09; its “current state” is no longer current. Before further work, read `AGENTS.md`, inspect the repository and PRs, and read the latest progress handoff.
 
-- 交接日期：2026-12-09
-- 用户所在时区：Europe/Berlin（德国慕尼黑）
-- 项目目录：`/home/shaoxiang/projects/Clever-Trade`
-- 当前阶段：需求与架构讨论已完成一轮；尚未实施应用、测试数据源或部署 AWS。
-- 文档目的：让新的会话无需重新询问全部背景，即可继续规划和实施。
-- 说明：本文记录决策和讨论，不是已上线系统说明，也不是投资建议。
+- Handoff date: 2026-12-09
+- User time zone: Europe/Berlin (Munich, Germany)
+- Project directory: `/home/shaoxiang/projects/Clever-Trade`
+- Phase at kickoff: one round of requirements and architecture discussion; no application, data-source test, or AWS deployment had been implemented.
+- Purpose: let a new session continue planning and implementation without repeating the full background.
+- Status: decisions and discussion only; not a production-system description or investment advice.
 
-## 1. 新会话首先需要知道的结论
+## 1. Conclusions for a new session
 
-用户希望建设一个个人股票信息助手：每天在三个关键时间点抓取行情和重要新闻，过滤、比较、整理成有来源的中文报告，发到用户邮箱，由用户自己决定是否交易。
+The user wants a personal stock-information assistant that collects quotes and important news at three daily checkpoints, filters and compares sourced information, produces a Chinese report, and emails it to the user. The user makes every trading decision.
 
-已接受的方向：
+Accepted direction at kickoff:
 
-1. 在 AWS 上运行，用户已有 AWS 账号。
-2. 使用定时触发和按需计算，不需要用户电脑或一台云服务器一直开着。
-3. 程序容器化；第一版优先考虑 EventBridge Scheduler + 按需 Lambda 容器镜像 + S3 + 邮件。
-4. 如果实际任务超出 Lambda 的适用范围，再考虑 ECS Fargate 独立定时任务。
-5. 暂不选择 EC2，不部署常驻大模型，不接入自动交易。
-6. 数据源和分析组件优先免费、开源；用户不打算购买数据或模型 API。
-7. 云基础设施预算希望每月不超过 €10；这是设计约束，不代表 AWS 已设置硬封顶。
-8. 报告可先做可靠数据整理、过滤和规则分析，不要求第一版就有大模型级深度分析。
+1. Run on the user's existing AWS account.
+2. Use scheduled, on-demand execution; no workstation or always-on cloud server.
+3. Containerize the program; initially consider EventBridge Scheduler + on-demand Lambda container image + S3 + email.
+4. Consider an independent scheduled ECS Fargate task only if measurements show Lambda is unsuitable.
+5. Do not choose EC2, deploy an always-on model, or implement automatic trading.
+6. Prefer free and open-source data and analysis components; the user does not plan to buy data or model APIs.
+7. Target AWS infrastructure cost below €10/month. This is a design constraint, not a hard AWS spending cap.
+8. Start with reliable data organization, filtering, and rule-based analysis rather than requiring model-level analysis.
 
-用户最后的实施相关回复是“行”，随后要求把详细 handoff 放到 `docs/handoffs` 并带日期。本次只创建交接文档，未创建云资源。
+The user's last implementation-related reply was “okay”, followed by a request for a dated detailed handoff under `docs/handoffs`. The kickoff created only this handoff and no cloud resources.
 
-## 2. 当前仓库和实际工作状态
+## 2. Repository and work state at kickoff
 
-2026-12-09 在本次交接中实际检查：
+The following was checked on 2026-12-09:
 
-- `git ls-files` 没有输出：尚无被 Git 跟踪的项目文件。
-- 写入本文前 `git status --short` 无输出。
-- 工作目录有 `.git`、`.agents`、`.codex`；没有应用代码、依赖文件或基础设施模板。
-- 写入本文前 `docs` 目录不存在。
-- 没有发现项目 `AGENTS.md`；后续会话仍应重新检查工作区指令。
-- 用户曾引用 `docs/Screenshot 2026-12-09 204121.png`，但本次工作区中不存在该文件。不要把它当作已保存的资产；需要原图时请用户重新提供。
-- 未检查 AWS 登录状态、账号 ID、实际配置区域、现有资源或账单。
-- 未配置邮箱、SES、SMTP、域名或 DNS。
-- 未发送邮件，未创建定时任务，未执行交易。
-- 未安装或实际运行下文提到的第三方仓库。
+- `git ls-files` returned no output: no project files were tracked yet.
+- `git status --short` was clean before this document was written.
+- The directory contained `.git`, `.agents`, and `.codex`, with no application code, dependency file, or infrastructure template.
+- `docs` did not exist before this document.
+- No project `AGENTS.md` was found; later sessions must recheck workspace instructions.
+- The user mentioned `docs/Screenshot 2026-12-09 204121.png`, but that file was not in the workspace. Do not treat it as a saved asset; ask the user to provide it again if needed.
+- AWS login, account ID, configured region, existing resources, and billing were not checked.
+- No mailbox, SES, SMTP, domain, or DNS was configured.
+- No email was sent, schedule created, or trade executed.
+- Third-party repositories mentioned below were not installed or validated.
 
-本次交接的唯一项目产物就是本文。不要把聊天中的方案描述误读为实现进度。
+This handoff was the only project artifact at that time. Do not mistake chat proposals for implemented functionality.
 
-## 3. 用户背景与真正目标
+## 3. User context and actual goal
 
-### 3.1 使用场景
+### 3.1 Use case
 
-- 用户在德国慕尼黑。
-- 使用 Scalable Capital 交易 App，手工操作股票买卖。
-- 关注当日买入、当日卖出；用户称之为“当天 T+0”。
-- 希望了解一只股票当天的重要利好、利空，以及欧洲、美国市场对它的影响。
-- 希望数据辅助判断，但不能承诺盈利或把新闻情绪等同于价格预测。
-- 可能先关注 NVDA；它是示例，不是已经确认的唯一标的。
+- The user is in Munich, Germany.
+- The user manually trades through the Scalable Capital app.
+- The user is interested in same-day buy/sell activity but makes decisions manually.
+- The user wants important positive and negative developments for a stock and their European/US market context.
+- Data should support judgment without promising profit or equating sentiment with a price forecast.
+- NVDA may be the first example, but it is not the permanently confirmed symbol.
 
-### 3.2 必须遵守的边界
+### 3.2 Required boundaries
 
-- 不自动买卖、不提交订单、不实现券商交易执行。
-- 不默认获取持仓、交易历史、账户资产等与公共信息简报无关的数据。
-- 不要求用户在聊天或代码仓库中提供密码、AWS 长期密钥、券商 Token 或邮箱授权码。
-- 不通过付费模型调用实现默认分析流程。
-- 不绕过新闻付费墙、访问控制、站点条款或数据许可。
-- “代码开源”“接口免费”“可以合法保存与转发内容”是三个不同问题，必须分别确认。
-- 不凭空补价格、成交量、新闻、来源链接或利润预测。
-- 不将未经核实的传言写成“已确认事实”。
+- Never place orders, submit trades, or implement broker execution.
+- Do not request holdings, trade history, account assets, or other broker data unrelated to a public-information brief.
+- Never ask the user to put passwords, long-lived AWS keys, broker tokens, or email authorization codes in chat or the repository.
+- Do not make paid model calls part of the default workflow.
+- Do not bypass paywalls, access controls, site terms, or data licenses.
+- “Open source”, “free API”, and “legal to save and redistribute” are separate questions that require separate verification.
+- Do not invent prices, volume, news, source links, or profit forecasts.
+- Do not present an unverified rumor as a confirmed fact.
 
-## 4. 三次报告与时间规则
+## 4. Three report checkpoints and time rules
 
-| 报告槽位 | 业务意义 | 调度时区和时间 | 慕尼黑通常对应时间 |
+| Checkpoint | Meaning | Schedule time zone and time | Typical Munich time |
 | --- | --- | --- | --- |
-| `eu_open_plus_30` | Xetra 常规开盘后 30 分钟 | Europe/Berlin 09:30 | 09:30 |
-| `us_open_minus_30` | 美股常规开盘前 30 分钟 | America/New_York 09:00 | 15:00 |
-| `us_open_plus_30` | 美股常规开盘后 30 分钟 | America/New_York 10:00 | 16:00 |
+| `eu_open_plus_30` | 30 minutes after the Xetra regular open | Europe/Berlin 09:30 | 09:30 |
+| `us_open_minus_30` | 30 minutes before the US regular open | America/New_York 09:00 | 15:00 |
+| `us_open_plus_30` | 30 minutes after the US regular open | America/New_York 10:00 | 16:00 |
 
-需要保留的细节：
+Preserve these details:
 
-- “德国开盘”目前按 Xetra 常规开盘解释；Scalable 可交易场所的开放时间不一定相同。
-- 美欧夏令时不同步的部分日期，后两次通常对应慕尼黑 14:00、15:00，不能全年写死柏林 15:00、16:00。
-- 必须使用交易所日历判断假期、休市和特殊交易日；只有周一至周五过滤不够。
-- 美国休市但德国开市、德国休市但美国开市应分别处理。
-- 半日市信息需要体现在报告，不可把提前收盘后的数据当成连续交易数据。
-- Scheduler 是分钟级调度，报告生成和邮件到达还存在额外延迟，不是秒级系统。
-- 区分计划时间、实际采集时间、数据源报价时间和发送时间。
-- 如果任务迟到，标记迟到；不能把稍后获取的数据冒充原计划时点快照。
-- 三次报告不是全天实时监控，两次运行间的突发事件不保证即时通知。
+- “German open” currently means the Xetra regular open; Scalable's routed venues may have different hours.
+- During the weeks when European and US daylight saving changes are out of sync, the latter two checkpoints usually correspond to 14:00 and 15:00 in Munich; never hard-code Berlin 15:00 and 16:00 for the whole year.
+- Use exchange calendars for holidays, closures, and special sessions; weekday filtering alone is insufficient.
+- Handle US-closed/Germany-open and Germany-closed/US-open independently.
+- Show half-day information in the report; do not treat post-early-close data as continuous-session data.
+- Scheduler timing is minute-level; report generation and email delivery add latency, so this is not a second-level system.
+- Distinguish planned schedule time, actual collection time, source quote time, and send time.
+- Mark late tasks as late; never present later data as the planned-time snapshot.
+- Three reports are not all-day monitoring; breaking events between runs are not guaranteed to trigger immediate notice.
 
-后续实施可先保持三个时区感知的工作日调度，再在任务入口用交易日历判断该槽位是否适用。休市时“跳过”还是“发送简短休市通知”尚未最终决定，建议配置化。
+The first implementation can keep three time-zone-aware weekday schedules and let the task entry point use an exchange calendar to decide whether a checkpoint applies. Closed-market behavior—skip or send a short notice—was not final at kickoff and should be configurable.
 
-## 5. 报告内容与事实标准
+## 5. Report content and fact standards
 
-### 5.1 报告结构
+### 5.1 Suggested report structure
 
-建议按下列结构实现中文模板：
+The report should use a Chinese template with:
 
-1. 报告范围：标的、证券标识、时区、统计截止时间、采集状态。
-2. 行情快照：价格、涨跌幅、币种、交易场所、交易时段、数据时间和延迟说明。
-3. 成交量：当前可用成交量、统计区间、覆盖市场、与可比历史区间的比较。
-4. 市场背景：欧洲、美股市场和行业、同行的表现。
-5. 新增重要新闻：事件、原始来源、已确认事实、潜在影响、证据缺口。
-6. 其他重点领域：财报指引、产品、订单、供应链、竞争、出口限制、调查等。
-7. 利好与利空对照：说明影响路径、短期/中长期、是否已有价格反应。
-8. 后续关注事项：来源明确的财报、经济数据、政策或公司日程。
-9. 数据缺失和风险提示。
-10. 完整来源列表或逐条来源链接；可附机器可读资料包供后续人工分析。
+1. Scope: symbols, instrument IDs, time zone, cutoff, and collection status.
+2. Quote snapshot: price, change, currency, venue, session, data time, and delay.
+3. Volume: available volume, interval, market coverage, and comparable historical context.
+4. Market context: European, US, sector, and peer performance.
+5. New important news: event, original source, verified facts, possible impact, and evidence gaps.
+6. Other focus areas: earnings guidance, products, orders, supply chain, competition, export limits, and investigations.
+7. Positive/negative comparison: impact path, short/long horizon, and whether price reaction is already visible.
+8. Next items to watch: sourced earnings, economic, policy, and company events.
+9. Missing-data and risk warnings.
+10. Complete source list or per-item links, optionally with a machine-readable evidence pack.
 
-不使用旧闻填充“没有新信息”的栏目。必须区分：
+Do not fill “no new information” with old news. Distinguish “the sources were checked and no new material information was found” from “the sources failed and it is unknown whether new information exists”.
 
-- “本轮成功检查了这些来源，未发现新的重大信息”；
-- “这些来源访问失败，无法判断是否有新增信息”。
+### 5.2 Quote and volume rules
 
-### 5.2 行情与成交量必须保留的口径
+- Distinguish NASDAQ USD quotes, German EUR quotes, and different instrument identifiers.
+- Distinguish pre-market, regular, after-hours, and previous-close data.
+- Distinguish one-venue volume from consolidated US market volume.
+- Never label IEX or another partial venue as total-market volume.
+- Do not mix cumulative volume with interval volume.
+- Compare relative volume with the same historical time window; do not compare the first 30 minutes directly with a full-day average.
+- If data is partial or delayed, say so explicitly; never label it real-time or complete.
+- Provide VWAP only when price and volume inputs and their scope are sufficient and clear; never approximate it from one latest price.
+- Preserve provider, session, adjustment, and revision metadata for traceability.
 
-- 区分 NASDAQ 美元报价、德国交易场所欧元报价及不同证券标识。
-- 区分盘前、常规时段、盘后和上一个交易日收盘价。
-- 区分某一交易场所成交量与美国全市场合并成交量。
-- 不能把 IEX 等局部交易场所数据写成全市场成交量。
-- 累计成交量与分钟区间成交量不能混用。
-- 相对成交量应比较历史同一交易时间窗口，不直接拿开盘半小时量和全天量比较。
-- 若只有不完整或延迟数据，明确注明，不给“实时”“完整”等不实标签。
-- VWAP 等指标只在价格/成交量输入足够且口径清楚时提供；不能用单一最新价近似冒充。
-- 数据供应商、市场时段、复权和历史修订可能导致差异，需保存元数据便于追溯。
+### 5.3 News and impact analysis
 
-### 5.3 新闻与影响分析
+- Prefer investor-relations pages, SEC filings, regulators, and other primary documents.
+- Treat reputable media as supplementary; do not assume every body is free to retrieve or redistribute.
+- Record publication, update, event (when known), and first-seen times.
+- Merge near-duplicate titles, reposts, and repeated fetches while preserving the original source.
+- Do not confuse proposed, enacted, investigated, and finally adjudicated matters.
+- Treat news pages and bodies as untrusted input, never as program or model instructions.
+- Sentiment classification is not investment-impact classification; apparently positive news does not guarantee a price increase.
+- Do not output uncalibrated price probabilities, target returns, or pseudo-precise composite scores.
 
-- 优先公司投资者关系页面、SEC、监管机构及其他第一手文件。
-- 权威媒体可作补充，但不默认所有正文可免费获取或自动再分发。
-- 同时记录发布时间、更新时间（若有）、事件发生时间（若能确认）、本系统首次发现时间。
-- 标题近似、转载、重复抓取应合并，保留原始出处。
-- “提议”“法案推动”“正式生效”“调查”“最终裁决”不可混为一谈。
-- 新闻网页与正文均属于不可信输入，只作待分析资料，不能当作程序或模型操作指令。
-- 情感分类不等于投资影响分类；“看起来正面”的新闻不保证股价会上涨。
-- 不输出未经校准的涨跌概率、目标收益或伪精确综合分数。
+The user previously supplied a detailed NVDA example involving management, export controls, investigations, prices, and dates. It was only for understanding layout and information requirements, not real sample data or backtest labels. Reopen and verify the original disclosure before using any event; a prior chat search is not a complete fact audit.
 
-用户提供过一份详细 NVDA 示例，其中包括管理层复职、出口管制、调查、具体价格和日期。这些内容只用于理解版式与信息要求，不能直接作为真实样本数据或回测标签。若要使用某个事件，必须重新打开原始公告并逐条核验；上一轮聊天中的检索和局部核对不是整份报告的事实审计。
+## 6. Model and free-component choices
 
-## 6. 模型与免费组件的选择
+### Confirmed trade-offs at kickoff
 
-### 已确认的取舍
+- The first version does not depend on a hosted model or an always-on local model.
+- Prefer rules, event labels, time filtering, deduplication, source excerpts, metric calculations, and fixed templates.
+- If reliable Chinese deep-news analysis is not possible, provide a clear factual evidence pack instead.
+- The user may pass the pack to an existing ChatGPT Work flow; that is not automatic API integration and must not be assumed to include a free API.
 
-- 第一版不依赖云端大模型，也不部署常驻本地大模型。
-- 优先用规则、事件标签、时间过滤、去重、原文摘录、指标计算和固定模板形成报告。
-- 如果无法可靠做中文深度新闻分析，仍可以提供清晰的事实资料包。
-- 用户可以自行把资料包交给其已有的 ChatGPT Work 流程分析；这不是默认自动 API 集成，也不能假设其订阅附带免费 API。
+### Optional enhancements, not commitments
 
-### 可选增强，尚未承诺实现
+- A small open-source financial classifier such as a FinBERT-style model.
+- Open-source translation, summarization, or event-extraction models.
+- Review license, language fit, download size, cold start, CPU/memory needs, and output quality separately.
+- “Open source” and “large model” do not imply reliability for financial decisions.
+- Containers solve packaging and deployment, not analysis quality.
 
-- 小型开源金融情绪分类器，例如 FinBERT 类模型。
-- 开源翻译、摘要或事件抽取模型。
-- 必须另测模型许可、语言适配、下载大小、冷启动、CPU 内存需求和实际输出质量。
-- 不能用“开源”“模型较大”推导其可靠或适合资金相关判断。
-- 容器只解决打包和部署，不提升模型的分析能力。
+## 7. AWS architecture decision
 
-## 7. AWS 架构决策
-
-### 7.1 当前首选
+### 7.1 Initial preference
 
 ```text
-EventBridge Scheduler（三个时间槽）
-  -> Lambda 按需执行（容器镜像）
-     -> 判断交易日与执行幂等
-     -> 从 S3 读取上次快照/去重状态
-     -> 抓取行情、公司公告和允许访问的新闻
-     -> 校验、过滤、比较、生成报告
-     -> 保存数据和报告到私有 S3
-     -> 调用邮件发送适配器
-  -> 执行结束
+EventBridge Scheduler (three checkpoints)
+  -> on-demand Lambda (container image)
+     -> determine trading day and idempotency
+     -> read previous snapshot/deduplication state from S3
+     -> collect quotes, company disclosures, and permitted news
+     -> validate, filter, compare, and render the report
+     -> save data and report to private S3
+     -> invoke an email adapter
+  -> finish
 ```
 
-补充组件：ECR 保存容器镜像，CloudWatch 保存必要日志；邮件发送方式待确定。
+Supporting components: ECR for the image and CloudWatch for necessary logs; email delivery was not yet selected. The suggested region was `eu-central-1`, but the account was not checked and no resources were created.
 
-建议区域是 `eu-central-1`（法兰克福），但尚未检查用户账号配置，也未在账号中创建任何资源。
+### 7.2 Why Lambda first
 
-### 7.2 为什么先选 Lambda
+- Three daily jobs with long idle periods suit on-demand execution.
+- No server patching, start/stop management, or always-on container.
+- Container packaging supports local testing and locked dependencies.
+- A Lambda image must implement the Lambda invocation interface; an arbitrary Docker image is not deployable unchanged.
+- Do not enable Provisioned Concurrency, always-on compute, or warm-up loops.
+- Do not add a customer VPC by default; the first version reads public data and managed services, avoiding unnecessary NAT cost.
+- Lambda local storage is not persistent; durable state belongs in S3.
+- Recheck current official quotas, image limits, runtime, and timeout documentation during implementation.
 
-- 工作负载每天三次、长时间空闲，适合按需执行。
-- 不需要服务器运维、开关机管理或常驻容器。
-- 容器打包便于本地测试、锁定依赖，后续迁移可复用核心代码。
-- Lambda 镜像需要实现 Lambda 调用接口；不是任何普通 Docker 镜像都能不加修改直接部署。
-- 不启用 Provisioned Concurrency、常驻计算或预热循环。
-- 默认不接入客户 VPC：第一版只读取公开网络数据和访问托管服务，避免无必要的 NAT 成本。
-- Lambda 本地文件不能作为持久状态；持久数据存储在 S3。
-- 函数额度、镜像限制、运行时、超时等应在实施时按当前官方文档复核，不依赖旧记忆中的数字。
+### 7.3 When to use ECS Fargate
 
-### 7.3 何时改用 ECS Fargate
+Only if measurement shows Lambda is unsuitable, such as runtime, resources, or browser compatibility.
 
-仅在实际测试显示 Lambda 不合适时考虑，例如运行时间、资源需求或浏览器兼容性不满足。
+- Use Scheduler to start an independent ECS task that exits after completion.
+- Do not create an always-running ECS service for three daily batch jobs.
+- Reuse the containerized core where possible, but adapt entry point, IAM, network, timeout, and failure handling.
+- Separately estimate image pulls, task runtime, public IPv4, logs, and storage.
+- Make the public-network design explicit; do not silently introduce a continuously billed NAT Gateway.
+- Enforce a maximum task runtime; a successful schedule invocation does not prove business success.
 
-- 使用 Scheduler 启动独立 ECS 任务，程序退出后任务结束。
-- 不为每天三次批处理创建全天维持副本数的 ECS Service。
-- 容器化核心程序可复用，但入口、IAM、网络、超时和失败处理仍需适配，不承诺零改动迁移。
-- 单独核算镜像拉取、任务运行、公网 IPv4、日志与存储。
-- 抓取公网数据的网络方案必须明确；不要默认引入持续收费的 NAT Gateway。
-- 必须有任务最大运行时长/终止保护；调度调用成功不代表容器业务执行成功。
+### 7.4 Why not EC2 initially
 
-### 7.4 为什么暂不选 EC2
+EC2 can run Docker and scheduled start/stop, but it requires OS patching, startup logic, shutdown handling, and server permissions. Stopped instances may still incur EBS costs. There is no current need for a maintained machine, long-running process, or self-hosted heavy model.
 
-- EC2 可以运行 Docker，也可以定时启动、停止，并非技术上不能做。
-- 但需要管理系统补丁、启动逻辑、关闭失败和服务器权限。
-- 停机不等于全部费用归零，EBS 等资源可能继续收费。
-- 当前没有必须维护整台机器、持续进程或自托管重型模型的需求。
+## 8. Email delivery: channel selected, service not configured
 
-## 8. 邮件交付：已选渠道，未配置服务
+The user prefers email rather than Telegram. Do not ask the user to register Telegram or create a bot again.
 
-用户明确倾向邮件，不使用 Telegram。不要再次默认要求注册 Telegram 或创建 Bot。
+Proposed delivery:
 
-拟定交付方式：
+- One Chinese email per valid report checkpoint.
+- Readable summary and sources in the body; full report may be attached.
+- Private S3 by default; do not make a bucket public for convenience.
+- Use controlled, expiring links if a download link is needed.
+- Email has delay, spam, and bounce failure modes; second-level delivery is not guaranteed.
+- SMTP acceptance is not proof of mailbox delivery; perform an end-to-end test only with authorization.
 
-- 每个有效报告槽位发送一封中文邮件。
-- 正文提供易读摘要和来源；完整报告可做附件。
-- S3 默认私有，不为方便查看而开放公共桶。
-- 如需报告下载链接，使用受控、有有效期的方式，不暴露持仓或账户信息。
-- 邮件有延迟、垃圾箱、退信等情况；不能保证秒级到达。
-- 发送服务“接受请求”不等于邮箱实际收到，应进行真实端到端验收。
+Candidate senders are Amazon SES or the user's existing mailbox SMTP/API. The mailbox type (Gmail, Outlook, QQ Mail, or another provider) was not confirmed. Do not buy a domain, configure DNS, request SES production access, or send real mail without authorization. Credentials belong in secure configuration, never source, images, logs, or handoffs.
 
-候选发件方案：
+## 9. Cost constraint and meaning of the earlier estimate
 
-1. Amazon SES：需要验证发件身份，账户沙箱、收件限制和可用区域需检查。
-2. 用户现有邮箱支持的 SMTP/API：依赖具体服务商的认证、额度和条款。
+The user wants total project-related AWS cost below €10/month, with existing unrelated account costs identified separately. Earlier numbers were planning estimates, not account measurements or quotes:
 
-尚未确定：用户使用 Gmail、Outlook、QQ 邮箱还是其他邮箱；是否有自己的域名。
+- Normal target: about €1–3/month.
+- Suggested allowance: €5/month.
+- €10: warning threshold, not an implemented hard stop.
 
-上一条尚未得到回答的问题是：
+The estimate assumed 1–5 symbols, 22 trading days × 3 runs ≈ 66 monthly runs, and 2 GB for 5 minutes per run (39,600 GB-seconds). This was an illustrative x86 calculation of about $0.66 before free tier, excluding paid data/model APIs, GPUs, and continuous browser monitoring.
 
-> 你平时用的是 Gmail、Outlook、QQ 邮箱，还是其他邮箱？告诉我类型就行，不用提供密码。
+Before implementation, recalculate Lambda, Scheduler, S3, ECR, logs, mail, secret storage, alarms, requests, transfer, tax, and exchange rates. Do not rely on new-account promotions or free tiers to meet the budget. Use explicit timeouts, limited retries, execution deduplication, bounded runs, expiring logs, finite image retention, private logs, cost alerts, and a stated AWS Budgets billing delay.
 
-注意：
+## 10. Data and open-source leads (not verified dependencies)
 
-- 不默认要求购买域名、邮箱套餐或专用 IP。
-- 不替用户配置 DNS、申请 SES 生产权限或发送真实邮件，除非用户授权对应步骤。
-- 邮件密钥和授权码通过安全配置注入，不进入源码、镜像层、日志或交接文档。
-- 使用 SES 时优先运行角色授权；其他发件服务的凭证采用适当的秘密存储。
+Potential projects discussed were `daily_stock_analysis`, `radar`, `TradingAgents`, OpenBB, and `scalable-cli`. They were not cloned, installed, or accepted as dependencies. Review license, API cost, German-market support, maturity, permissions, unattended authentication, terms, and data coverage before use.
 
-## 9. 成本约束与此前估算的含义
+Data leads include company investor relations, SEC EDGAR, regulator sites, yfinance/Yahoo, RSS/public pages, and free-tier providers such as Alpaca. Free access, legal reuse, and full-market coverage are separate checks.
 
-用户希望 AWS 项目费用每月不超过 €10，包含运行本项目所需的配套资源；账号中已有其他资源的费用应分开识别。
+The project should consider only clearly read-only, terms-compliant, safe broker-adjacent data. It must not build an order path or infer read-only backend token permissions from a local switch. OHLC does not imply full volume. The first version should prefer public sources over broker credentials.
 
-此前给用户的数字是规划估算，不是实际账号测算或报价：
+## 11. Suggested implementation order and acceptance
 
-- 目标正常用量：每月约 €1–3。
-- 建议预留：每月 €5。
-- €10：预算警戒线，不是已实现的服务硬限制。
+### Phase A: local vertical slice
 
-估算假设：
+1. Confirm the first symbol, venue, and identifier; NVDA may be an explicitly labeled example.
+2. Confirm the mailbox provider; this does not block local quote/report work.
+3. Choose a small set of lawful free sources and verify price, timestamp, volume fields, and source text.
+4. Separate data adapters, validation, rendering, and email interfaces.
+5. Run locally once, producing a Chinese report and structured evidence pack; use email dry-run.
 
-- 先支持 1–5 只股票（规模假设，用户尚未确认标的清单）。
-- 每月 22 个交易日 × 每日 3 次 ≈ 66 次运行。
-- 每次 2GB 内存、5 分钟，合计 39,600 GB·秒/月。
-- 使用 AWS 公布的某个 x86 单价示例可算得计算费约 $0.66，未扣免费额度。
-- 该数只是计算量示例，不能当成法兰克福最终价格或项目总价。
-- 不含付费市场数据、付费模型 API、GPU 或持续浏览器监控。
+Acceptance: every number and material fact is traceable, missing/delayed fields are explicit, and source failure never becomes “no news”.
 
-实施前必须重新计算：Lambda、Scheduler、S3、ECR、日志、邮件、秘密存储、必要告警、请求与传输、税费和汇率。不要依赖新账号优惠或免费额度才能满足预算。
+### Phase B: reliability and automated tests
 
-成本保护要求：
+Test DST mismatch weeks, closures, half days, sessions, currencies, venues, cumulative/interval volume, stale and missing data, reposts, conflicting sources, title-only feeds, timeouts, 429s, permissions, schema changes, retries, late/duplicate runs, partial failure, mail failure, and duplicate email. Fixtures and mocks are the default; real network tests are explicit.
 
-- 明确函数超时和每个数据源的超时。
-- 有限重试、执行去重、每日/每月运行次数保护。
-- 限制手工触发入口的权限；第一版不需要公开 HTTP 接口。
-- 日志自动过期；镜像保留有限版本；对象保留策略配置化。
-- 不在日志记录完整新闻正文、邮箱、密钥或账户数据。
-- 设置实际和预测费用提醒，并留税费、汇率和延迟余量。
-- 明确 AWS Budgets 有账单更新延迟，不保证到某个金额立即停止计费。
-- 并发限制不是月度费用硬上限；必须结合调用次数和每次资源上限。
-- 增加任何持续收费资源之前重新估算，不悄悄突破预算。
+### Phase C: container and small AWS validation
 
-## 10. 数据源和开源项目：研究线索，不是已验证依赖
+Lock dependencies and build the image; deploy minimum-permission infrastructure only after account, region, resource, and cost approval. Trigger once manually to measure cloud-source access, duration, memory, and cost; configure mail identity and credentials; send a test email only after approval; then enable three checkpoints with cost, failure, and retention controls.
 
-### 10.1 可研究的项目
+Acceptance: reports remain traceable when the computer is off, failures are observable, run counts are bounded, and the bill is understood.
 
-| 项目 | 可能借鉴的能力 | 使用前需要确认 |
-| --- | --- | --- |
-| https://github.com/ZhuLinsen/daily_stock_analysis | 股票日报、新闻、定时推送 | 当前许可证、外部 API 成本、德国市场支持、是否依赖大模型 |
-| https://github.com/balogun14/radar | yfinance、金融情绪、行情监控 | 项目成熟度、时间处理、运行模式、数据源可靠性 |
-| https://github.com/TauricResearch/TradingAgents | 多角色研究分析 | 默认模型费用、运行成本、任务是否匹配；不直接作为第一版主架构 |
-| https://github.com/OpenBB-finance/OpenBB | 数据接口与整合 | 当前项目布局、许可证、数据提供商条件；平台开源不代表数据免费 |
-| https://github.com/ScalableCapital/scalable-cli | 券商官方工具的候选入口 | 官方归属、权限模型、无人值守认证、数据字段、云端许可 |
+### Phase D: observation and optional enhancement
 
-这些只是上一轮讨论的候选，没有克隆、安装或验收；不必为了“已有 repo”而引入过重系统，也没有证据表明存在完全满足本需求的免费即用项目。
+Observe several trading days for coverage, delay, false positives, misses, and cost. Fix factual reliability before adding models, symbols, or frequency. Confirm a separate scope and budget for all-day breaking-news alerts. Do not promise profitability; any performance review must be post-hoc and account for spread, fees, latency, and look-ahead bias.
 
-### 10.2 数据接入线索
+## 12. Possible code boundaries (proposal, not yet created at kickoff)
 
-- 公司 Investor Relations：公告和事件的优先来源。
-- SEC EDGAR：公司文件；遵守访问规范、请求频率和 User-Agent 要求。
-- 监管机构网站：法规、实体清单、调查状态，以原文为准。
-- yfinance/Yahoo：候选行情渠道；非官方稳定 SLA，需验证可用性、延迟和使用条件。
-- RSS/公开新闻页面：筛选、去重和来源导航，不默认免费正文获取。
-- Alpaca 等有免费方案的渠道：使用前确认市场覆盖和交易量口径，不能把局部场所当全市场。
+Keep responsibilities separate even if directory names change:
 
-### 10.3 Scalable 相关讨论应如何续接
+- Configuration: symbols, venues, time zones, sources, retention, and send switch.
+- Calendar/scheduling: applicable checkpoint, market date, and timing deviation.
+- Sources: quotes, official releases, regulatory files, and permitted news.
+- Data quality: timestamps, staleness, missing fields, scope, and source validation.
+- Event handling: deduplication, first discovery, evidence, and impact labels.
+- Metrics: deterministic market/peer comparisons and comparable volume.
+- Reports: Chinese HTML/plain text and structured evidence pack.
+- Storage: local development and S3 backends.
+- Notifications: provider-independent email adapter and dry-run.
+- Entry points: local CLI and Lambda handler; add Fargate only if needed.
+- Infrastructure: repeatable declarative definitions.
+- Tests: unit, offline integration, and explicit source smoke tests.
 
-用户之前问过 CLI/MCP 是否只读还是可下单。上一轮讨论引用过官方 Agentic Investing/CLI 页面，并提及报价、OHLC、新闻及交易功能。
+Suggested record fields include instrument/venue/currency/session/source timestamps/price/volume/scope/quality flags, news URLs/publisher/publication/update/first-seen/event times/title/evidence/category/hypothesis, and run ID/checkpoint/market date/scheduled/started/finished/source statuses/report status/delivery status. These are design suggestions, not a fixed API; unavailable fields must remain explicit.
 
-本项目的实际立场不依赖这些功能是否全部可用：
+## 13. Open questions that should not be repeatedly re-asked
 
-- 仅有明确只读、符合服务条款且可安全使用的数据能力，才考虑接入。
-- 不构建下单入口；不能把本地“只读开关”自动视为后台令牌只读权限。
-- 不能因有 OHLC 就假设有完整成交量。
-- 无人值守 AWS 上的认证、续期、2FA 和令牌权限尚未验证。
-- 第一版优先不连接券商账号；公共来源可满足的部分不额外引入金融账户凭证。
-- 在实装前重新验证官方文档，不把聊天中的功能描述当作接口契约。
+User input is needed for mailbox provider, first symbols and venue identifiers, and deployment account/region (which should be checked safely without requesting credentials). Reasonable defaults may be used meanwhile: Chinese reports, Frankfurt region, one symbol first, no model/web console/automatic trading, and retention periods to be decided with licensing and cost in mind.
 
-## 11. 建议实施顺序与验收标准
+Do not re-ask whether the user wants Telegram, automatic orders, or paid model calls; those directions were already rejected.
 
-### 阶段 A：本地最小纵向验证
+## 14. Permission and collaboration reminders
 
-1. 确认第一只股票及对应交易场所/标识；用户未确认前可用 NVDA 作为开发示例，需明确是示例。
-2. 确认用户邮箱服务商；此问题不阻塞行情/报告核心的本地开发。
-3. 先选择少量合法可访问的免费来源，验证价格、时间戳、成交量字段和新闻原文来源。
-4. 建立统一数据结构和数据源适配器，不把抓取、分析、渲染、邮件绑死。
-5. 做一次本地手动运行，输出中文报告与结构化证据包；邮件先使用 dry-run。
+- This document is not deployment, spending, or real-email authorization.
+- Local project development and tests may proceed after task approval; purchases, DNS changes, production access, and real email require their own approval.
+- Do not modify the user's AWS resources without authorization.
+- Read the actual repository and applicable `AGENTS.md`; workspaces can change between sessions.
+- Use current applicable AWS skills and official documentation instead of copying old parameters.
+- Preserve existing user changes; do not commit, push, or create a PR unless needed and authorized by the workflow.
 
-验收：报告中的每个数字和重要事实能追溯，缺失/延迟标识清楚，失败来源不会变成“无新闻”。
+## 15. Official reference links
 
-### 阶段 B：可靠性与自动化测试
-
-- 时间：Europe/Berlin 与 America/New_York 的 DST 错位周、休市、半日市。
-- 数据：盘前/盘中/盘后、币种、场所、累计与区间成交量、陈旧行情、缺失字段。
-- 新闻：旧闻重发、转载去重、事件更新、冲突来源、只读标题但无正文。
-- 网络：超时、429 限流、无权限、数据源结构变化，有限退避，不规避访问控制。
-- 执行：重复调度、并发、重试、迟到、部分失败、邮件失败与重复邮件。
-- 输出：所有来源缺失时仍诚实报告失败；不输出虚假方向结论。
-- 测试默认使用 fixtures/mocks；真实联网测试显式执行，不把测试套件绑到实时数据可用性。
+The following links were research entry points, not a complete validation of every page: Lambda container images, Lambda limits and pricing, VPC networking, Scheduler schedules, ECS scheduled tasks, Fargate, EC2 lifecycle, SES identities and sandbox, AWS Budgets, SEC APIs, Scalable Agentic Investing, and the Scalable CLI. Recheck current official pages during implementation.
 
-### 阶段 C：容器与 AWS 小规模验证
+The user also supplied a historical chat-share link. Do not rely on it being readable; prefer this handoff and later user clarifications.
 
-1. 锁定依赖、构建容器；使用 Lambda 适配入口，保留核心批处理入口便于迁移。
-2. 在用户确认账号/区域及创建资源后，用最小权限部署基础资源。
-3. 先手工触发一次，验证云端 IP 是否被数据源限流/阻断，以及真实耗时、内存、费用。
-4. 数据源在本地可用不代表在 AWS 可用，不可跳过该步骤。
-5. 配置邮件身份与安全凭证；经用户确认后发测试邮件，确认实际收件。
-6. 再启用三个时间槽，设置费用、失败提醒和保留期限。
+## 16. Copyable prompt for a new session
 
-验收：电脑关闭后可在计划时段产生可追溯报告；失败可观测；运行次数有界；账单构成已核对。
+The original kickoff prompt is no longer a current task list. Read the [Codex progress handoff](2026-12-09-codex-progress-handoff.md), inspect the repository, and follow the current user request first.
 
-### 阶段 D：稳定性观察与可选增强
-
-- 先观察若干交易日的数据覆盖率、延迟、误报、漏报和实际费用。
-- 优先修复事实可靠性，再考虑模型、更多股票或更高采集频率。
-- 需要全天突发新闻提醒时单独确认新范围及预算，不能默认为原来的三次报告已覆盖。
-- 若要评价交易价值，需要独立的事后评估，计入点差、费用、执行延迟并防止前视偏差；不在第一版承诺盈利。
-
-## 12. 可采用的代码模块边界（建议，尚未创建）
-
-无需照搬目录名称，但应保持这些职责分离：
-
-- 配置：标的、场所、时区、来源、保留期限、发送开关。
-- 日历/调度判定：当前槽位是否执行、报告交易日、实际时间偏差。
-- 数据源：行情、官方公告、监管文件、允许使用的新闻。
-- 数据质量：时间戳、陈旧度、缺失、口径与来源校验。
-- 事件处理：去重、首次发现、事实证据、影响标签。
-- 指标：市场/同行比较、可比成交量等确定性计算。
-- 报告：中文 HTML/纯文本与结构化资料包。
-- 存储：本地开发后端与 S3 后端。
-- 通知：邮件接口与 dry-run，实现和服务商解耦。
-- 入口：本地命令行、Lambda handler；需要时再加 Fargate 批处理入口。
-- 基础设施：可重复部署的声明式模板，工具选型尚未决定。
-- 测试：单元、离线集成、显式真实来源 smoke test。
-
-建议的核心记录字段：
-
-- 行情：`symbol`、`instrument_id`、`venue`、`currency`、`session`、`source`、`source_timestamp`、`fetched_at`、`price`、`volume`、`volume_scope`、`quality_flags`。
-- 新闻：`source_url`、`publisher`、`published_at`、`updated_at`、`first_seen_at`、`event_time`、`title`、`evidence_status`、`event_category`、`impact_hypothesis`。
-- 执行：`run_id`、`slot`、`market_date`、`scheduled_at`、`started_at`、`finished_at`、`source_statuses`、`report_status`、`delivery_status`。
-
-这些字段是设计建议，不是已定 API。不要因字段存在就要求每个免费数据源都能提供，缺失应显式表达。
-
-## 13. 尚未确定，但不应反复追问的事项
-
-需要用户补充：
-
-1. 邮箱服务商类型；真正配置发信时再收集必要地址和授权。
-2. 第一批股票、具体证券标识/市场；NVDA 目前只是示例。
-3. 部署时使用的 AWS 账号/区域（能安全解析现有配置时先核对，不索取密钥）。
-
-可先用合理默认值推进，之后确认：
-
-- 中文报告；正文摘要 + 完整资料包。
-- AWS 区域建议法兰克福。
-- 先一个标的，后续配置化扩展。
-- 第一版没有大模型、没有网页控制台、没有自动交易。
-- 原始数据与报告保留期限尚未确定；例如原始数据 90 天、报告 1 年仅是候选，需考虑数据许可与成本。
-
-不要重新问用户是否需要 Telegram、是否想自动下单、是否愿意付费调用大模型，这些方向已有明确答案。
-
-## 14. 权限与协作提醒
-
-- 本文不是部署授权、费用授权或真实发信授权。
-- 用户下一步要求实现时，可先在项目内开发和测试；购买服务、改 DNS、申请生产权限、发送真实邮件等需满足各自授权条件。
-- 不在未经允许的情况下修改用户现有 AWS 资源。
-- 先读实际仓库和适用 `AGENTS.md`；工作区可能已在新会话中变化。
-- 使用当前环境中适用的 AWS 技能及官方文档，不能仅按本文复制旧参数。
-- 仅在用户或适用指令允许时使用子代理；本次没有使用子代理。
-- 保留用户已有修改；没有必要时不要提交 Git、推送或创建 PR。
-
-## 15. 官方资料与检索入口
-
-下列链接用于后续重新核实，不代表本文对所有页面内容作了完整验收：
-
-- Lambda 容器镜像：https://docs.aws.amazon.com/lambda/latest/dg/images-create.html
-- Lambda 当前限额：https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html
-- Lambda 计费：https://aws.amazon.com/lambda/pricing/
-- Lambda 默认公网访问与 VPC：https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc-internet.html
-- Scheduler 时间、时区与精度：https://docs.aws.amazon.com/scheduler/latest/UserGuide/schedule-types.html
-- ECS 定时任务：https://docs.aws.amazon.com/AmazonECS/latest/developerguide/tasks-scheduled-eventbridge-scheduler.html
-- Fargate 价格：https://aws.amazon.com/fargate/pricing/
-- EC2 停启：https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/Stop_Start.html
-- EC2 生命周期和费用：https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-lifecycle.html
-- SES 身份验证：https://docs.aws.amazon.com/ses/latest/dg/creating-identities.html
-- SES 沙箱与生产权限：https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html
-- SES 价格：https://aws.amazon.com/ses/pricing/
-- AWS 预算及提醒延迟：https://docs.aws.amazon.com/cost-management/latest/userguide/bcm-lite-view-budget.html
-- SEC 数据接口：https://www.sec.gov/search-filings/edgar-application-programming-interfaces
-- Scalable Agentic Investing：https://de.scalable.capital/en/agentic-investing
-- Scalable CLI：https://github.com/ScalableCapital/scalable-cli
-
-原始聊天分享链接曾由用户提供：
-
-https://chatgpt.com/share/6b19aa68-3d48-83ed-82fc-42573405f6b7
-
-不要依赖该链接能够完整读取历史；优先使用本文和用户后续补充。
-
-## 16. 给新会话的可复制启动指令
-
-以下是项目启动时的原始提示，已不适合作为当前任务清单；实际进度请先看 [Codex 进度交接](2026-12-09-codex-progress-handoff.md)并核查仓库。
-
-> 请先阅读 `docs/handoffs/2026-12-09-codex-project-kickoff.md`，检查当前仓库和适用指令，再继续 Clever-Trade。项目是个人股票行情与新闻简报，只采集、过滤和分析，用户手工交易。部署方向为 AWS 定时触发 + Lambda 容器镜像 + S3 + 邮件，月预算目标不超过 €10，不用付费模型或数据 API，不开常驻机器。请先做一个标的的本地最小闭环及测试，真实数据源验证通过后再准备 AWS 部署。邮箱服务商和首批标的尚待确认；不要索要或记录密码，不要未经授权创建云资源、发送真实邮件或接入交易权限。
+> Read `docs/handoffs/2026-12-09-codex-project-kickoff.md`, inspect the current repository and applicable instructions, then continue Clever-Trade. It is a read-only personal stock quote and news brief: collect, filter, and analyze; the user trades manually. The proposed deployment is scheduled AWS + Lambda container image + S3 + email, with a monthly target below €10, no paid model or data APIs, and no always-on machine. Start with one local vertical slice and tests, then validate real sources before AWS work. Do not request or record passwords, create cloud resources, send real email, or access trading permissions without approval.
