@@ -152,7 +152,8 @@ def run_alert(state_location: str, output_dir: Path, send: bool, now: datetime |
     print(f"Alert email {result.status}: {result.detail}; {len(batch.items)} new filing(s)")
     if result.status != "sent":
         return 3 if result.status == "error" else 0
-    remember_sent_urls(state_location, seen, [item.url for item in batch.items], run_name, now)
+    observations = {item.url: item.fetched_at for item in batch.items}
+    remember_sent_urls(state_location, seen, observations, run_name, now, observations=observations)
     return 0
 
 

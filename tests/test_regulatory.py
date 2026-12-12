@@ -1,9 +1,12 @@
 import json
 import unittest
 import urllib.parse
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
+from clever_trade.__main__ import fixture_report
 from clever_trade.regulatory import collect_bis_documents, relevance_tags
+from clever_trade.reporting import render_evidence_json
 
 
 NOW = datetime(2026, 12, 9, 15, 0, tzinfo=timezone.utc)
@@ -98,6 +101,20 @@ class CollectBisTests(unittest.TestCase):
     def test_untrusted_title_whitespace_is_collapsed(self):
         news, _ = collect_bis_documents(NOW, START, lambda *_: payload([doc("Line one\n\n## injected heading")]))
         self.assertNotIn("\n", news[0].title)
+
+    def test_json_preserves_date_precision_and_citable_official_abstract(self):
+        release = doc("Fictional export rule", abstract="Licensing applies to fictional items.")
+        release.update(effective_on="2027-01-03", correction_of=[{"document_number": "2025-00001"}])
+        items, status = collect_bis_documents(NOW, START, lambda *_: payload([release]))
+        report = replace(fixture_report(), regulatory=items, regulatory_statuses=(status,))
+        item, = json.loads(render_evidence_json(report))["regulatory"]
+        self.assertEqual(item["published_at"], "2026-12-09")
+        self.assertEqual(item["publication_precision"], "date")
+        self.assertEqual(item["effective_on"], "2027-01-03")
+        self.assertEqual(item["document_id"], "2026-00001")
+        self.assertTrue(item["amendment"])
+        self.assertEqual(item["excerpts"][0]["url"], item["url"])
+        self.assertIn("Licensing applies", item["excerpts"][0]["text"])
 
 
 if __name__ == "__main__":
