@@ -1,6 +1,6 @@
-# Clever-Trade (local prototype)
+# Clever-Trade
 
-Clever-Trade is a read-only personal stock-information prototype. It does not connect to a broker, place orders, or run on AWS. Email is sent only when `--send` is explicitly supplied. The watchlist is defined in `config/watchlist.toml` (currently NVDA, TSLA, AAPL, ANT, SPCX, and SIE). Each run creates one consolidated Chinese Markdown brief and a JSON evidence pack from official company RSS/Atom feeds, SEC EDGAR filing metadata, BIS export-control documents on the Federal Register, and optional one-minute Twelve Data quotes. The prototype does not make model-based judgments, analyze Europe/US market linkages, or predict the day's price direction.
+Clever-Trade is a read-only personal stock-information assistant that runs locally or through an AWS deployment. It does not connect to a broker or place orders. Local email delivery requires the `--send` flag. The watchlist is defined in `config/watchlist.toml` (currently NVDA, TSLA, AAPL, ANT, SPCX, and SIE). Each run creates one consolidated Chinese Markdown brief and a JSON evidence pack from official company RSS/Atom feeds, SEC EDGAR filing metadata, BIS export-control documents on the Federal Register, and optional one-minute Twelve Data quotes. The prototype does not make model-based judgments, analyze Europe/US market linkages, or predict the day's price direction.
 
 ## Run locally
 
@@ -48,7 +48,7 @@ chmod 600 .env
 # Use an editor to fill in SEC_USER_AGENT and, optionally, TWELVE_DATA_API_KEY.
 ```
 
-`live` and `check-config` load `.env` at startup. An environment variable already set in the process takes precedence; empty lines are ignored; no value is printed or written to a report. This is only the local-development arrangement. Cloud deployment will use AWS secret storage such as SSM Parameter Store, designed separately.
+`live` and `check-config` load `.env` at startup. An environment variable already set in the process takes precedence. Empty lines are ignored, and values are kept out of reports and terminal output. Lambda loads its credentials from AWS Systems Manager Parameter Store.
 
 ## Email
 
@@ -86,7 +86,7 @@ SIE (Siemens) does not file with the SEC. Its statutory ad-hoc announcements, su
 
 ## Three local collection checkpoints
 
-The prototype currently calculates planned times and supports manual execution at the corresponding checkpoint; **it does not trigger in the background**. The German reference is the Xetra regular-session open at 09:00, not necessarily the venue routed by Scalable or Xetra's extended retail session. The US reference is the Nasdaq regular-session open at 09:30 Eastern Time. Plans account for daylight-saving differences, holidays, and early closes in both markets; a closed market is shown as “休市” and its checkpoint is skipped.
+Use `--mode plan` to view the three checkpoints and `--mode live --checkpoint` to collect a report manually. Scheduled runs use EventBridge Scheduler in the AWS deployment. The German reference is the Xetra regular-session open at 09:00, not necessarily the venue routed by Scalable or Xetra's extended retail session. The US reference is the Nasdaq regular-session open at 09:30 Eastern Time. Plans account for daylight-saving differences, holidays, and early closes in both markets; a closed market is shown as “休市” and its checkpoint is skipped.
 
 ```bash
 .venv/bin/python -m clever_trade --mode plan
@@ -126,11 +126,11 @@ Limitations:
 - At the US close, the quote is explicitly marked “上一交易时段的数据，非实时”. During a session, an update older than 20 minutes is marked stale.
 - Free US data covers only some venues that do not require additional exchange licenses (the provider says about 5% of total US volume). Volume is therefore **not total-market volume** and cannot be compared with average volume; the program does not calculate relative volume, and the price is not an executable quote. Check [Twelve Data's coverage description](https://support.twelvedata.com/en/articles/9935903-us-stock-market-data) and the account terms before use.
 
-The free Basic account permits eight requests per minute. Requests per run equal the number of stocks with `quote_symbol` plus the ETFs in `[market]` (currently 4 + 3 = 7). If the count exceeds eight, configuration loading fails instead of waiting for runtime failure.
+The free Basic account permits eight requests per minute. The default watchlist uses all eight: five stocks with `quote_symbol` and three ETFs in `[market]`. Configuration loading rejects a count above eight.
 
 The program displays only titles, filing types, publication times, and source links. External titles are treated as untrusted text and escaped for Markdown; the program does not confirm claims from a body it has not read or label them positive or negative.
 
-This version has no automatic scheduler, IaC, or AWS deployment; each requires a separate feature and acceptance. No report is investment advice.
+No report is investment advice.
 
 ## License
 

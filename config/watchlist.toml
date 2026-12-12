@@ -5,7 +5,9 @@ version = 1
 max_primary = 10                 # Maximum primary symbols; controls runtime, rate limits, and cost.
 
 [defaults]
-lookback = "auto"                # "auto" = look back to the previous US close; a value from 1–168 hours is also allowed.
+# "auto" starts 30 minutes after the previous US trading day's open, capped at 168 hours.
+# Use a number from 1 to 168 for a fixed window in hours.
+lookback = "auto"
 
 # ---- Primary watchlist symbols ----------------------------------------------
 # primary_market: primary listing market (ISO MIC: XNAS, XNYS, XETR), used by the calendar.
