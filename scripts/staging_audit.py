@@ -57,8 +57,12 @@ def aws(service, operation, *args, absent_code=None):
     except OSError:
         raise IncompleteAudit(f"{operation_name} could not start the AWS CLI") from None
     if result.returncode:
-        # Keep raw AWS responses out of logs for the public repository.
-        match = re.search(r"^An error occurred \(([A-Za-z0-9]+)\)", result.stderr, re.MULTILINE)
+        # AWS CLI enhanced errors add a prefix. Keep raw responses out of public logs.
+        match = re.search(
+            r"^(?:aws: +\[ERROR\]:[ \t]*)?An error occurred \(([A-Za-z0-9]+)\)",
+            result.stderr,
+            re.MULTILINE,
+        )
         code = match[1] if match else None
         if absent_code and code == absent_code:
             return None

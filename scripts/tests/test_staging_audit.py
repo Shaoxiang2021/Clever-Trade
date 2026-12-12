@@ -71,11 +71,20 @@ class CollectionTests(unittest.TestCase):
             collect(ACCOUNT, missing)
 
     def test_access_denied_is_not_treated_as_an_absent_policy(self):
-        stderr = "An error occurred (AccessDeniedException) when calling the GetPolicy operation: private details"
+        stderr = "aws: [ERROR]: An error occurred (AccessDeniedException) when calling GetPolicy: private details"
         with patch("staging_audit.subprocess.run", return_value=subprocess.CompletedProcess([], 254, "", stderr)):
             with self.assertRaises(IncompleteAudit) as caught:
                 aws("lambda", "get-policy", absent_code="ResourceNotFoundException")
         self.assertEqual(str(caught.exception), "AWS lambda get-policy: access denied")
+
+    def test_optional_lambda_configuration_can_be_absent_in_both_cli_formats(self):
+        for operation in ("get-policy", "get-function-url-config"):
+            for prefix in ("", "aws: [ERROR]: "):
+                with self.subTest(operation=operation, prefix=prefix):
+                    stderr = f"\n{prefix}An error occurred (ResourceNotFoundException): private details"
+                    result = subprocess.CompletedProcess([], 254, "", stderr)
+                    with patch("staging_audit.subprocess.run", return_value=result):
+                        self.assertIsNone(aws("lambda", operation, absent_code="ResourceNotFoundException"))
 
     def test_only_known_failure_reasons_are_reported(self):
         for code, reason in (
