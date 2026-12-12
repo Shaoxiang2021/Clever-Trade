@@ -71,11 +71,41 @@ class CollectionTests(unittest.TestCase):
             collect(ACCOUNT, missing)
 
     def test_access_denied_is_not_treated_as_an_absent_policy(self):
-        stderr = "An error occurred (AccessDeniedException) when calling the GetPolicy operation: private details"
+        stderr = "aws: [ERROR]: An error occurred (AccessDeniedException) when calling GetPolicy: private details"
         with patch("staging_audit.subprocess.run", return_value=subprocess.CompletedProcess([], 254, "", stderr)):
             with self.assertRaises(IncompleteAudit) as caught:
                 aws("lambda", "get-policy", absent_code="ResourceNotFoundException")
-        self.assertNotIn("private details", str(caught.exception))
+        self.assertEqual(str(caught.exception), "AWS lambda get-policy: access denied")
+
+    def test_optional_lambda_configuration_can_be_absent_in_both_cli_formats(self):
+        for operation in ("get-policy", "get-function-url-config"):
+            for prefix in ("", "aws: [ERROR]: "):
+                with self.subTest(operation=operation, prefix=prefix):
+                    stderr = f"\n{prefix}An error occurred (ResourceNotFoundException): private details"
+                    result = subprocess.CompletedProcess([], 254, "", stderr)
+                    with patch("staging_audit.subprocess.run", return_value=result):
+                        self.assertIsNone(aws("lambda", operation, absent_code="ResourceNotFoundException"))
+
+    def test_only_known_failure_reasons_are_reported(self):
+        for code, reason in (
+            ("ExpiredToken", "credentials unavailable or expired"),
+            ("ThrottlingException", "request throttled"),
+            ("SensitiveCustomError", "request could not be verified"),
+        ):
+            with self.subTest(code=code):
+                stderr = f"private warning\nAn error occurred ({code}): private details"
+                result = subprocess.CompletedProcess([], 254, "", stderr)
+                with patch("staging_audit.subprocess.run", return_value=result):
+                    with self.assertRaises(IncompleteAudit) as caught:
+                        aws("s3api", "get-public-access-block")
+                self.assertEqual(str(caught.exception), f"AWS s3api get-public-access-block: {reason}")
+
+    def test_timeout_identifies_operation_without_command_arguments(self):
+        timeout = subprocess.TimeoutExpired(["aws", "--bucket", BUCKET], 30)
+        with patch("staging_audit.subprocess.run", side_effect=timeout):
+            with self.assertRaises(IncompleteAudit) as caught:
+                aws("s3api", "get-public-access-block", "--bucket", BUCKET)
+        self.assertEqual(str(caught.exception), "AWS s3api get-public-access-block timed out")
 
     def test_wrong_account_stops_before_resource_discovery(self):
         with self.assertRaisesRegex(IncompleteAudit, "Unexpected AWS account"):
